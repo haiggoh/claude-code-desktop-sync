@@ -1,15 +1,15 @@
 {
   "schema": "haiggoh-portable-build/1",
   "source_repo": "https://github.com/haiggoh/claude-code-desktop-sync",
-  "source_commit": "3714f2de07f0e9ff1ee77ddd2bb65e29789c194d",
+  "source_commit": "068c35f53a0165399a34c7cd97d05bca16f99dfd",
   "builder": "scripts/build-portable.py",
   "builder_version": "1.4.0",
-  "transform_version": "1",
+  "transform_version": "2",
   "files": {
-    ".claude-plugin/plugin.json": "a932e4c2928267fe4de9eea0bd32311151d63cacd2c6830885fe595b5fa7a304",
-    "CHANGELOG.md": "445fe4b2add45a054e4470c41a4e49a9a1a48040640fc8dc62128b0d1f0ee35b",
+    ".claude-plugin/plugin.json": "71e5f1cf6f70dab0bced6ecb5181647747813892e0b9392d5fa2d799a1ee2df3",
+    "CHANGELOG.md": "912d4f10139c7a9758f327509b4a39c3540641b8a210f35fc1f4603bdd2d99bc",
     "LICENSE": "9e0a2ce0a04bf4026e3adb0ac631dd1b46024a397da4e8eab287e77eda935a15",
-    "README.md": "1d6929f9e52bf89214989c52ce8c4f418a56d5b921f8e55d7ce66fde2f05f2ec",
+    "README.md": "d89cf8b760f5f79e42ea683124ce83906281e85cfc27e11419f1e1235c7f1a7c",
     "core/__init__.py": "7c534a922e92818bb286835092df01468fa72e3a6c40b0ecdbb200d2a002a818",
     "core/automodes.py": "3d97f8279af938fc140530d7266b19574e056f1abf76124482900422f88d120d",
     "core/builder.py": "cb25cc7313cc79033ed5dc79ea37f0bc42b146c09f1e55110f58c59512b63d94",
@@ -28,10 +28,17 @@
     "core/state.py": "bd86f8ed8d5afc0b824ce8fcd06b26d7b92c03a22f783093b3d750e3d109c686",
     "core/windowdriver.py": "7ef450d7f1c83b041b87e5b86567a2b6430f7b581939cd62778468e0d65b59de",
     "docs/SYNC-REFERENCE.md": "e08f22cbe0f6916d6693b74768e83d3ad8f42b3435157014f1083249b921b562",
-    "hooks/hooks.json": "f9580bf3776f515c58a804393546a47ede2fcfbfe7b93da649536ffe4cc4090a",
+    "hooks/hooks.json": "61f654092461d55d271f20d58fb76ab19d34084d2bd397cf9aa9d5df1c43c266",
+    "lib/door/door-kit.json": "4a1bada7071e52484905a683a366c57009b7cd9247dd4c335cba01ba4b1de070",
+    "lib/door/door-uv.sh": "39f650fd9615b1312ce767b657d6d80596d89dca4919b109967918e47551eeb9",
+    "lib/door/door.sh": "201756023b6f6f489c66aada975f29ab7f9c244fd1d2e8fdaee66285ad076aaf",
+    "lib/door/needs": "474ff562ee1a34a3563f1cc8020903cf79dce4ee19dfd9d6974de531b4cbfafa",
+    "scripts/desktop-sync": "c6e339c6ef88893f443d83d579aeadfdabc75659411722c0e5b6072769c78df3",
+    "scripts/desktop-sync.py": "685c3ac38f2505e6b552636e1a24e58773b650708097c945816835da26371fe1",
     "scripts/sync_code_desktop.py": "a848b1ab4bd9a1c5fe0916523b86dc9cd9d7460636d08c5d640646640da13972",
-    "skills/desktop-sync/SKILL.md": "71a4dddb2814947ace110847a503c964868fcc805eea9f141a8579807fff12f1",
-    "skills/desktop-sync/scripts/desktop-sync": "61b2ac43e4761be69b22ef6cfabd32bace7c89a96cacf831b72f1c59d20d66df",
+    "skills/desktop-sync/SKILL.md": "b5e4bbbeeadc0ead1354cb8a4d25fbdb03b715684f9a04a2d40a76078be14d4c",
+    "skills/desktop-sync/scripts/desktop-sync": "c6e339c6ef88893f443d83d579aeadfdabc75659411722c0e5b6072769c78df3",
+    "skills/desktop-sync/scripts/desktop-sync.py": "685c3ac38f2505e6b552636e1a24e58773b650708097c945816835da26371fe1",
     "skills/desktop-sync/scripts/sync_code_desktop.py": "a848b1ab4bd9a1c5fe0916523b86dc9cd9d7460636d08c5d640646640da13972"
   },
   "components": [
@@ -45,7 +52,7 @@
         "cowork": true,
         "code": true
       },
-      "notes": "SessionStart hook relocated bin->scripts; Chat ignores hooks, Cowork loads them (fact 1)"
+      "notes": "SessionStart hook routed through the sh door wrapper (lib/door kit), relocated bin->scripts; Chat ignores hooks, Cowork loads them (fact 1)"
     },
     {
       "path": "scripts/sync_code_desktop.py",
@@ -57,7 +64,7 @@
         "cowork": true,
         "code": true
       },
-      "notes": "byte-identical engine copy; hook-invoked via ${CLAUDE_PLUGIN_ROOT}; hooks not loaded in Chat"
+      "notes": "byte-identical engine copy; hook-invoked via ${CLAUDE_PLUGIN_ROOT} behind the door wrapper; hooks not loaded in Chat"
     },
     {
       "path": "skills/desktop-sync/SKILL.md",
@@ -69,7 +76,7 @@
         "cowork": true,
         "code": true
       },
-      "notes": "engine reference rewritten to ${CLAUDE_SKILL_DIR}/scripts/ (plugin root is not substituted in skill bodies)"
+      "notes": "engine + v2 CLI references rewritten to ${CLAUDE_SKILL_DIR}/scripts/ (plugin root is not substituted in skill bodies)"
     },
     {
       "path": "skills/desktop-sync/scripts/sync_code_desktop.py",
@@ -81,7 +88,7 @@
         "cowork": true,
         "code": true
       },
-      "notes": "byte-identical engine copy for skill invocation; Chat can execute skill scripts (dated observation, §2)"
+      "notes": "byte-identical engine copy; the skill door's --engine sibling (profile / project subcommands); Chat can execute skill scripts (dated observation, §2)"
     },
     {
       "path": "core/",
@@ -96,6 +103,42 @@
       "notes": "v2 CLI core, copied verbatim; host-management guards inside refuse non-host contexts (hostguard)"
     },
     {
+      "path": "lib/door/",
+      "kind": "package",
+      "adaptation_class": "mechanical",
+      "evidence_level": "source-inspected",
+      "surfaces": {
+        "chat": true,
+        "cowork": true,
+        "code": true
+      },
+      "notes": "vendored lib/door kit (run-to-completion, sha-stamped in door-kit.json), copied verbatim; the door's floor check needs it at the portable root"
+    },
+    {
+      "path": "scripts/desktop-sync",
+      "kind": "script",
+      "adaptation_class": "mechanical",
+      "evidence_level": "fixture-tested",
+      "surfaces": {
+        "chat": false,
+        "cowork": true,
+        "code": true
+      },
+      "notes": "byte-identical copy of the host door wrapper (bin/desktop-sync); sibling resolution finds desktop-sync.py + sync_code_desktop.py beside it, so no content rewrite is needed (transform_version 2)"
+    },
+    {
+      "path": "scripts/desktop-sync.py",
+      "kind": "script",
+      "adaptation_class": "mechanical",
+      "evidence_level": "source-inspected",
+      "surfaces": {
+        "chat": false,
+        "cowork": true,
+        "code": true
+      },
+      "notes": "byte-identical v2 CLI entry; the door's CLI-mode sibling at scripts/ level"
+    },
+    {
       "path": "skills/desktop-sync/scripts/desktop-sync",
       "kind": "script",
       "adaptation_class": "mechanical",
@@ -105,7 +148,7 @@
         "cowork": true,
         "code": true
       },
-      "notes": "generated skill-invoked v2 CLI entry; resolves plugin root from its own path"
+      "notes": "byte-identical copy of the host door wrapper; sibling resolution finds desktop-sync.py + sync_code_desktop.py beside it (no generated entry since transform_version 2)"
     },
     {
       "path": "bin/",

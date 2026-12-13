@@ -16,9 +16,10 @@ between Claude Code (`~/.claude.json`) and Claude Desktop's config file, both di
 steps that can't be automated.
 
 ## Where things live
-- v2 CLI (plugin install): `${CLAUDE_SKILL_DIR}/scripts/desktop-sync`
-  (`${CLAUDE_SKILL_DIR}` IS substituted inside skill bodies; `${CLAUDE_PLUGIN_ROOT}` is NOT — only
-  use the latter in hooks.)
+- v2 CLI (plugin install): `${CLAUDE_SKILL_DIR}/scripts/desktop-sync` — a floor-safe sh door
+  (lib/door kit) that finds a usable python3 or prints ONE reason naming the root-free route;
+  run it with `sh`, never with a `python3` prefix (`${CLAUDE_SKILL_DIR}` IS substituted inside
+  skill bodies; `${CLAUDE_PLUGIN_ROOT}` is NOT — only use the latter in hooks.)
 - Legacy engine (kept for the standalone `install.py` route and the SessionStart hook):
   `${CLAUDE_SKILL_DIR}/scripts/sync_code_desktop.py` (plugin) or `~/.claude/desktop-sync/sync_code_desktop.py`
 - Sync state (per-server snapshot, PER TARGET): `~/.claude/desktop-sync/last-sync-state.json` (standard
@@ -29,24 +30,31 @@ steps that can't be automated.
 
 ## Common actions
 
-**Sync now:** run the v2 CLI's mcp command and relay its report. Exactly ONE route — resolve it,
-never fall back to a second engine (a swallowed stderr plus a fallback can hide partial failure):
+**Sync now:** run the v2 CLI's mcp command through the door and relay its report. Exactly ONE
+route — resolve it, never fall back to a second engine (a swallowed stderr plus a fallback can
+hide partial failure):
 ```
-python3 "${CLAUDE_SKILL_DIR}/scripts/desktop-sync" mcp
+sh "${CLAUDE_SKILL_DIR}/scripts/desktop-sync" mcp
 ```
 (stderr is never suppressed; a non-zero exit means the sync did not complete — say so.)
-It is silent when nothing changed. Any output tells you what synced and any manual steps. (Use
-`python` instead of `python3` on Windows if `python3` is not found.)
+It is silent when nothing changed. Any output tells you what synced and any manual steps. If the
+door prints a "needs Python" reason instead, relay it — on a machine without the Command Line
+Tools the door names the root-free install route and never breaks the session.
 
-**Profiles (2.1.0, on-demand Desktop MCPs):** run the engine with subcommands —
+**Profiles (2.1.0, on-demand Desktop MCPs):** run the engine's subcommands through the door
+(`--engine` routes to the sibling engine with the same floor check) —
+```
+sh "${CLAUDE_SKILL_DIR}/scripts/desktop-sync" --engine profile <name>
+```
 `profile` (show active), `profile <name>` (switch + sync; affects Desktop configs only, never the
 Code config), `profile <name> --dry-run` (preview, zero writes). Servers tagged
 `"x-cds-profile": "<name>"` in `~/.claude.json` sync only while that profile is active.
-**Per-project:** `project move <server> <dir>` moves a server into `<dir>/.mcp.json`;
-`project show <dir>` lists a project's servers. Engine path: `${CLAUDE_SKILL_DIR}/scripts/sync_code_desktop.py`
+**Per-project:** `--engine project move <server> <dir>` moves a server into `<dir>/.mcp.json`;
+`--engine project show <dir>` lists a project's servers. Engine path:
+`${CLAUDE_SKILL_DIR}/scripts/sync_code_desktop.py`
 (plugin) or `~/.claude/desktop-sync/sync_code_desktop.py` (standalone).
 
-**Menu / status / plan:** `python3 "${CLAUDE_SKILL_DIR}/scripts/desktop-sync" status` (read-only),
+**Menu / status / plan:** `sh "${CLAUDE_SKILL_DIR}/scripts/desktop-sync" status` (read-only),
 `menu-spec` (pure JSON), or bare `menu` on a TTY for the numbered menu.
 
 **Show status / what is syncing:** read `~/.claude/desktop-sync/last-sync-state.json` and summarize:

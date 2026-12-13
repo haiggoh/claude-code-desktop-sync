@@ -5,6 +5,11 @@
   "manifest": ".claude-plugin/plugin.json",
   "changelog": "CHANGELOG.md",
   "refresh_plugin": "claude-code-desktop-sync",
-  "test_cmd": "python3 tests/test_sync.py && python3 -m unittest discover -s tests/overhaul -p 'test_*.py'",
+  "test_cmd": "python3 tests/test_sync.py && python3 -m unittest discover -s tests/overhaul -p 'test_*.py' && python3 tests/test_doors.py",
+  "python_floor": "3.9",
+  "python_floor_test_cmd": "python3 tests/test_doors.py",
+  "shell_floor": "3.2",
+  "shell_floor_test_cmd": "sh tests/test_doors.sh",
+  "_comment_floors": "Floors declared only after real runs (floor rollout Task 7, 2026-12-13): the door tests ran under python 3.9.25 (tests/test_doors.py via uv python 3.9 EXIT:0; engine+CLI+core py_compile clean) and under /bin/sh (bash 3.2) with 9 base+CLT probes EXIT:0; the gate's floor phase lines are the receipt quoted in the commit. The floor commands are the DOOR tests, not the whole suite.",
   "require_default_branch_checkout": true
 }

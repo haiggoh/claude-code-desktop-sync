@@ -27,7 +27,10 @@ ENTRY = REPO / "bin" / "desktop-sync"
 
 def run_cli(args, root, stdin_text=None):
     env = harness.build_env(root)
-    r = subprocess.run([sys.executable, str(ENTRY)] + args, capture_output=True,
+    # 2.1.1: bin/desktop-sync is the sh door wrapper (lib/door kit) — exec it DIRECTLY
+    # (shebang -> sh -> door -> desktop-sync.py), the same seam a user's terminal hits;
+    # spawning it under sys.executable would feed python a shell script.
+    r = subprocess.run([str(ENTRY)] + args, capture_output=True,
                        input=stdin_text, encoding="utf-8", errors="replace",
                        env={k: v for k, v in env.items()}, cwd=str(root))
     return r
@@ -67,7 +70,7 @@ class CLITests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             before = harness.tree_snapshot(d)
             m, s = pty.openpty()
-            p = subprocess.Popen([sys.executable, str(ENTRY)], stdin=s, stdout=s, stderr=s,
+            p = subprocess.Popen([str(ENTRY)], stdin=s, stdout=s, stderr=s,
                                  env=dict(harness.build_env(d)), cwd=d, start_new_session=True)
             os.close(s)
 

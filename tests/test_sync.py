@@ -286,11 +286,16 @@ def test_installers_help_and_bad_flag_no_writes(sb):
 
 
 def test_hook_route_still_no_arg():
-    print("\n[SessionStart hook route unchanged: bare no-arg engine (hook contract)]")
+    print("\n[SessionStart hook routes through the door to the bare no-arg engine]")
     hooks = json.loads((REPO / "hooks" / "hooks.json").read_text(encoding="utf-8"))
-    args = hooks["hooks"]["SessionStart"][0]["hooks"][0].get("args", [])
-    check(args == ["${CLAUDE_PLUGIN_ROOT}/bin/sync_code_desktop.py"],
-          "hook still invokes the engine with no args, got %r" % args)
+    hook = hooks["hooks"]["SessionStart"][0]["hooks"][0]
+    args = hook.get("args", [])
+    # floor rollout 2.1.1: the hook spawns the sh door wrapper (lib/door kit), which
+    # finds a floor-legal python3 and execs the engine with NO sync args of its own —
+    # the engine contract (bare no-arg route) is unchanged behind the door.
+    check(args == ["${CLAUDE_PLUGIN_ROOT}/bin/desktop-sync", "--hook",
+                   "${CLAUDE_PLUGIN_ROOT}/bin/sync_code_desktop.py"],
+          "hook must route through the door wrapper to the engine, got %r" % args)
 
 
 # ---------- multi-target discovery (2.0.3: standard + 3P Desktop) ----------

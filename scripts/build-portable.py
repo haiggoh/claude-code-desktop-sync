@@ -11,6 +11,10 @@ Portable pkg  = committed `portable/` directory, generated ONLY by this script:
   - hook-invoked scripts  -> scripts/            (referenced via ${CLAUDE_PLUGIN_ROOT})
   - skill-invoked scripts -> skills/<s>/scripts/ (referenced via ${CLAUDE_SKILL_DIR};
     ${CLAUDE_PLUGIN_ROOT} is NOT substituted inside skill bodies)
+  - the sh door wrapper (2.1.1 floor rollout) copies to BOTH scripts/ and
+    skills/<s>/scripts/ and needs NO content rewrite: it derives its entries as
+    SIBLINGS of its own path, so scripts/desktop-sync finds scripts/desktop-sync.py
+    + scripts/sync_code_desktop.py, and the vendored lib/door kit rides along
   - Python import closure copied, never symlinked (fact 7)
   - portable/PORTABLE-BUILD.json, schema haiggoh-portable-build/1 (COORDINATION C2)
   - dist/<name>-portable.zip (gitignored), manifest at zip root (fact 6)
@@ -45,59 +49,67 @@ REPO = Path(__file__).resolve().parent.parent
 SCHEMA = "haiggoh-portable-build/1"
 BUILDER = "scripts/build-portable.py"
 BUILDER_VERSION = "1.4.0"
-TRANSFORM_VERSION = "1"
+TRANSFORM_VERSION = "2"
 SOURCE_REPO = "https://github.com/haiggoh/claude-code-desktop-sync"
 
 # dest-in-portable <- source-in-repo, verbatim copies
 COPIES = [
     (".claude-plugin/plugin.json", ".claude-plugin/plugin.json"),
     ("scripts/sync_code_desktop.py", "bin/sync_code_desktop.py"),               # hook-invoked
+    ("scripts/desktop-sync.py", "bin/desktop-sync.py"),                          # door CLI entry
+    ("scripts/desktop-sync", "bin/desktop-sync"),                                # the door wrapper
+    ("lib/door/door.sh", "lib/door/door.sh"),                                    # vendored door kit
+    ("lib/door/door-uv.sh", "lib/door/door-uv.sh"),
+    ("lib/door/needs", "lib/door/needs"),
+    ("lib/door/door-kit.json", "lib/door/door-kit.json"),
     ("skills/desktop-sync/scripts/sync_code_desktop.py", "bin/sync_code_desktop.py"),  # skill-invoked
+    ("skills/desktop-sync/scripts/desktop-sync", "bin/desktop-sync"),            # skill door
+    ("skills/desktop-sync/scripts/desktop-sync.py", "bin/desktop-sync.py"),      # skill door CLI sibling
     ("docs/SYNC-REFERENCE.md", "docs/SYNC-REFERENCE.md"),
     ("README.md", "README.md"),
     ("CHANGELOG.md", "CHANGELOG.md"),
     ("LICENSE", "LICENSE"),
 ]
 
-HOOK_OLD = "${CLAUDE_PLUGIN_ROOT}/bin/sync_code_desktop.py"
-HOOK_NEW = "${CLAUDE_PLUGIN_ROOT}/scripts/sync_code_desktop.py"
+# hook + SKILL.md rewrites: host tree -> portable tree. The hook route (2.1.1) spawns the
+# door wrapper (`sh ${CLAUDE_PLUGIN_ROOT}/bin/desktop-sync --hook ...`), so EVERY
+# ${CLAUDE_PLUGIN_ROOT}/bin/ reference moves to scripts/ wholesale. The SKILL.md routes
+# move ${CLAUDE_SKILL_DIR}/../../bin/<entry> to ${CLAUDE_SKILL_DIR}/scripts/<entry>.
+HOOK_BIN = "${CLAUDE_PLUGIN_ROOT}/bin/"
+HOOK_SCRIPTS = "${CLAUDE_PLUGIN_ROOT}/scripts/"
 SKILL_OLD = "${CLAUDE_SKILL_DIR}/../../bin/sync_code_desktop.py"
 SKILL_NEW = "${CLAUDE_SKILL_DIR}/scripts/sync_code_desktop.py"
-
-# Skill-invoked v2 CLI entry, generated into skills/desktop-sync/scripts/ so the
-# target-side route never touches a top-level bin/ (fact 1) and never needs
-# ${CLAUDE_PLUGIN_ROOT} inside a skill body.
-SKILL_ENTRY = '''#!/usr/bin/env python3
-"""desktop-sync (portable, skill-invoked) — resolves the plugin root from this
-file's location and runs the v2 CLI from the bundled core/ package."""
-import os
-import sys
-
-_HERE = os.path.dirname(os.path.realpath(__file__))
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(_HERE))))
-
-from core import cli
-
-if __name__ == "__main__":
-    sys.exit(cli.main(sys.argv[1:]))
-'''
+SKILL_CLI_OLD = "${CLAUDE_SKILL_DIR}/../../bin/desktop-sync"
+SKILL_CLI_NEW = "${CLAUDE_SKILL_DIR}/scripts/desktop-sync"
 
 
 def _rewrite_hooks(text):
     doc = json.loads(text)
     n = 0
-    for group in doc.get("hooks", {}).get("SessionStart", []) or []:
-        for hook in group.get("hooks", []) or []:
-            args = hook.get("args") or []
-            hook["args"] = [HOOK_NEW if a == HOOK_OLD else a for a in args]
-            n += 1
+    for group in doc.get("hooks", {}).values():
+        for entry in group or []:
+            for hook in entry.get("hooks", []) or []:
+                # every ${CLAUDE_PLUGIN_ROOT}/bin/ reference (command + args) moves to
+                # scripts/ — covers the door route AND any direct engine reference
+                if isinstance(hook.get("command"), str):
+                    hook["command"] = hook["command"].replace(HOOK_BIN, HOOK_SCRIPTS)
+                hook["args"] = [a.replace(HOOK_BIN, HOOK_SCRIPTS) if isinstance(a, str) else a
+                                for a in hook.get("args") or []]
+                n += 1
     return json.dumps(doc, indent=2) + "\n", n
 
 
 def _rewrite_skill(text):
-    if SKILL_OLD not in text:
-        raise SystemExit("build-portable: SKILL.md no longer references %s — update the transform" % SKILL_OLD)
-    return text.replace(SKILL_OLD, SKILL_NEW), 1
+    missing = [old for old, _new in ((SKILL_OLD, SKILL_NEW), (SKILL_CLI_OLD, SKILL_CLI_NEW))
+               if old not in text]
+    if missing:
+        raise SystemExit("build-portable: SKILL.md no longer references %s — update the transform"
+                         % ", ".join(missing))
+    n = 0
+    for old, new in ((SKILL_OLD, SKILL_NEW), (SKILL_CLI_OLD, SKILL_CLI_NEW)):
+        n += text.count(old)
+        text = text.replace(old, new)
+    return text, n
 
 
 # dest-in-portable -> (source-in-repo, transform)
@@ -112,27 +124,48 @@ COMPONENTS = [
     {"path": "hooks/hooks.json", "kind": "hooks", "adaptation_class": "qualified-adapter",
      "evidence_level": "source-inspected",
      "surfaces": {"chat": False, "cowork": True, "code": True},
-     "notes": "SessionStart hook relocated bin->scripts; Chat ignores hooks, Cowork loads them (fact 1)"},
+     "notes": "SessionStart hook routed through the sh door wrapper (lib/door kit), "
+              "relocated bin->scripts; Chat ignores hooks, Cowork loads them (fact 1)"},
     {"path": "scripts/sync_code_desktop.py", "kind": "script", "adaptation_class": "mechanical",
      "evidence_level": "source-inspected",
      "surfaces": {"chat": False, "cowork": True, "code": True},
-     "notes": "byte-identical engine copy; hook-invoked via ${CLAUDE_PLUGIN_ROOT}; hooks not loaded in Chat"},
+     "notes": "byte-identical engine copy; hook-invoked via ${CLAUDE_PLUGIN_ROOT} behind "
+              "the door wrapper; hooks not loaded in Chat"},
     {"path": "skills/desktop-sync/SKILL.md", "kind": "skill", "adaptation_class": "mechanical",
      "evidence_level": "source-inspected",
      "surfaces": {"chat": True, "cowork": True, "code": True},
-     "notes": "engine reference rewritten to ${CLAUDE_SKILL_DIR}/scripts/ (plugin root is not substituted in skill bodies)"},
+     "notes": "engine + v2 CLI references rewritten to ${CLAUDE_SKILL_DIR}/scripts/ "
+              "(plugin root is not substituted in skill bodies)"},
     {"path": "skills/desktop-sync/scripts/sync_code_desktop.py", "kind": "script", "adaptation_class": "mechanical",
      "evidence_level": "source-inspected",
      "surfaces": {"chat": True, "cowork": True, "code": True},
-     "notes": "byte-identical engine copy for skill invocation; Chat can execute skill scripts (dated observation, §2)"},
+     "notes": "byte-identical engine copy; the skill door's --engine sibling (profile / "
+              "project subcommands); Chat can execute skill scripts (dated observation, §2)"},
     {"path": "core/", "kind": "package", "adaptation_class": "qualified-adapter",
      "evidence_level": "source-inspected",
      "surfaces": {"chat": True, "cowork": True, "code": True},
      "notes": "v2 CLI core, copied verbatim; host-management guards inside refuse non-host contexts (hostguard)"},
+    {"path": "lib/door/", "kind": "package", "adaptation_class": "mechanical",
+     "evidence_level": "source-inspected",
+     "surfaces": {"chat": True, "cowork": True, "code": True},
+     "notes": "vendored lib/door kit (run-to-completion, sha-stamped in door-kit.json), "
+              "copied verbatim; the door's floor check needs it at the portable root"},
+    {"path": "scripts/desktop-sync", "kind": "script", "adaptation_class": "mechanical",
+     "evidence_level": "fixture-tested",
+     "surfaces": {"chat": False, "cowork": True, "code": True},
+     "notes": "byte-identical copy of the host door wrapper (bin/desktop-sync); sibling "
+              "resolution finds desktop-sync.py + sync_code_desktop.py beside it, so no "
+              "content rewrite is needed (transform_version 2)"},
+    {"path": "scripts/desktop-sync.py", "kind": "script", "adaptation_class": "mechanical",
+     "evidence_level": "source-inspected",
+     "surfaces": {"chat": False, "cowork": True, "code": True},
+     "notes": "byte-identical v2 CLI entry; the door's CLI-mode sibling at scripts/ level"},
     {"path": "skills/desktop-sync/scripts/desktop-sync", "kind": "script",
      "adaptation_class": "mechanical", "evidence_level": "fixture-tested",
      "surfaces": {"chat": True, "cowork": True, "code": True},
-     "notes": "generated skill-invoked v2 CLI entry; resolves plugin root from its own path"},
+     "notes": "byte-identical copy of the host door wrapper; sibling resolution finds "
+              "desktop-sync.py + sync_code_desktop.py beside it (no generated entry since "
+              "transform_version 2)"},
     {"path": "bin/", "kind": "bin", "adaptation_class": "unsupported",
      "evidence_level": "source-inspected",
      "surfaces": {"chat": False, "cowork": False, "code": True},
@@ -190,7 +223,6 @@ def build(out_dir, make_zip=True, dist_dir=None, commit=None):
     # entry; never symlinked, never escaping the root — fact 7)
     for py in sorted((REPO / "core").glob("*.py")):
         files["core/" + py.name] = py.read_bytes()
-    files["skills/desktop-sync/scripts/desktop-sync"] = SKILL_ENTRY.encode("utf-8")
     for dest, (src, fn) in REWRITES.items():
         text = (REPO / src).read_text(encoding="utf-8")
         new_text, _n = fn(text)

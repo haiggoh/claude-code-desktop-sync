@@ -1,5 +1,38 @@
 # Changelog
 
+## 2.1.1
+
+### Fixed — dependency floor: every door works or prints ONE reason (never crashes silently)
+
+- The SessionStart hook no longer runs `python3` directly. `hooks.json` now routes through the
+  new **`bin/desktop-sync` sh door wrapper** (vendored `lib/door` kit, run-to-completion):
+  `/bin/sh` + bash 3.2 safe, and it never executes Apple's `/usr/bin/python3` installer shim.
+  Without a usable Python ≥ 3.9 the hook prints ONE reason once per session (naming
+  `xcode-select --install` and the private-Python route) and exits 0, so the session never
+  breaks; a hook never downloads or installs anything.
+- `bin/desktop-sync` (v2 CLI) is now that sh door wrapper; the Python entry moved to
+  `bin/desktop-sync.py` (byte-identical behaviour). Without Python: ONE reason on stderr,
+  exit 1; on a TTY it offers the root-free uv fetch ONCE per session (size named), remembered.
+  New `--engine` mode routes the skill's profile/project subcommands through the same floor
+  check. A private uv-fetched Python from an earlier interactive run is reused without asking.
+- The engine `bin/sync_code_desktop.py` is UNCHANGED (the standalone `install.py` route copies
+  it by name and its hook runs it with your interpreter — contract pinned by a test).
+- `skills/desktop-sync/SKILL.md`: the plugin-install v2-CLI path was dangling in 2.1.0
+  (`${CLAUDE_SKILL_DIR}/scripts/desktop-sync` does not exist in the host layout) — it now names
+  the door (`${CLAUDE_SKILL_DIR}/../../bin/desktop-sync`, invoked with `sh`), and every command
+  line in the skill is floor-safe.
+- Floors DECLARED and gate-verified (`rtc-ship.sh --test-only`: `python floor (3.9): pass`,
+  `shell floor (bash 3.2): pass`): `rtc-ship.json` pins `python_floor "3.9"` +
+  `shell_floor "3.2"` with the door tests as the floor commands. README gains
+  `## Requirements and floor` (feature | needs | on the floor | root-free route).
+- New door tests: `tests/test_doors.py` (11 checks, framework-free) + `tests/test_doors.sh`
+  (9 floor-sandbox probes incl. via-symlink, broken-install, partial-kit, bare-relative-link,
+  and CLT-floor probes where the hook really syncs a seeded fixture). RED-first: all probes
+  reproduced the audit's CRASH/SILENT verdicts on the pre-fix doors; the kit guard and the
+  once-per-session reason were mutation-checked RED. Portable build (transform_version 2)
+  ships the door + kit to `scripts/` and `skills/<s>/scripts/` with NO content rewrite (the
+  door derives its entries as siblings of its own path).
+
 ## 2.1.0
 
 ### Added — on-demand MCP loading: profiles and per-project scope

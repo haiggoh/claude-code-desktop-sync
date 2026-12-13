@@ -1,13 +1,165 @@
-#!/usr/bin/env python3
-"""desktop-sync (portable, skill-invoked) — resolves the plugin root from this
-file's location and runs the v2 CLI from the bundled core/ package."""
-import os
-import sys
+#!/bin/sh
+# desktop-sync — door wrapper for claude-code-desktop-sync's Python entries (lib/door kit;
+# README "Requirements and floor" lists the doors). Three doors route through this one
+# file: the SessionStart hook (hooks.json: --hook <engine.py>), the interactive v2 CLI
+# (the .py sibling of this wrapper), and the engine subcommand route the desktop-sync
+# skill uses (--engine, e.g. `profile` / `project move`). The real entries stay
+# sync_code_desktop.py (the engine — also the standalone install.py copy, whose
+# settings.json hook runs it with python3 directly) and desktop-sync.py (v2 CLI); this
+# wrapper adds the floor check in front of them: /bin/sh + bash 3.2 safe, and no python3
+# without the Command Line Tools (/usr/bin/python3 is then only Apple's installer shim,
+# which must never be executed).
+#
+# Usage:  desktop-sync [--hook <entry.py> | --engine] [args...]
+#   --hook <entry.py>  non-interactive caller (hooks.json): runs <entry.py> with the
+#                      remaining args; missing Python -> ONE reason once per session on
+#                      stdout, exit 0, so the session never breaks; never downloads or
+#                      installs anything.
+#   --engine           interactive engine route: runs the sibling sync_code_desktop.py
+#                      (subcommands: profile, project move/show); missing Python -> ONE
+#                      reason on stderr, exit 1.
+#   default            interactive CLI: runs the sibling desktop-sync.py "$@"; on a TTY
+#                      offers the root-free uv fetch ONCE per session (size named);
+#                      otherwise ONE reason on stderr, exit 1.
+#   args are forwarded UNPARSED to the entry (shim contract): the entry owns the parser,
+#   so its --help prints its own usage and a bad flag exits 2 from it.
+# shellcheck shell=sh
+set -u
 
-_HERE = os.path.dirname(os.path.realpath(__file__))
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(_HERE))))
+# ROOT resolution, floor-safe: chase symlinks with readlink when it is on PATH, else with a
+# pure-builtin parse of `ls -l` (ls lives in /bin, so it is floor-available; readlink may
+# not be — joyia-keyswitch 0.5.2 measured the crash when the chase silently skipped).
+# Hop-capped against symlink cycles.
+SELF=$0
+_hops=0
+while [ -L "$SELF" ] && [ "$_hops" -lt 10 ]; do
+  _hops=$((_hops+1))
+  case $SELF in */*) _dir=${SELF%/*} ;; *) _dir=. ;; esac
+  if command -v readlink >/dev/null 2>&1; then
+    LINK=$(readlink "$SELF")
+  else
+    _lsout=$(ls -l "$SELF" 2>/dev/null) || break
+    case $_lsout in
+      *" -> "*) LINK=${_lsout##* -> } ;;
+      *) break ;;
+    esac
+  fi
+  case $LINK in
+    /*) SELF=$LINK ;;
+    *)  SELF=$_dir/$LINK ;;   # bare or relative target: join the LINK's directory, never drop it
+  esac
+done
+case $SELF in
+  */*) SELF_DIR=${SELF%/*} ;;
+  *)   SELF_DIR=. ;;
+esac
+ROOT=$(cd "$SELF_DIR/.." && pwd)
+# The kit must exist once ROOT is right; if it still does not, print ONE reason naming the
+# install route and exit 1 — never the raw source crash (floor classifier reads it as CRASH).
+if [ ! -f "$ROOT/lib/door/door.sh" ] || [ ! -f "$ROOT/lib/door/door-uv.sh" ]; then
+  # message must match floor-sandbox's REASON regex (`needs <token>:`) so a broken install
+  # classifies REASON, never CRASH — guard BOTH kit files, a partial install must not reach
+  # the raw source crash on door-uv.sh
+  printf 'desktop-sync: needs door-kit: %s/lib/door/{door.sh,door-uv.sh} incomplete (broken checkout or install); reinstall the claude-code-desktop-sync plugin (/plugin install claude-code-desktop-sync@haiggoh) or run bin/desktop-sync from the repo checkout\n' "$ROOT" >&2
+  exit 1
+fi
+# shellcheck disable=SC1091  # sourced at runtime from the resolved repo root
+. "$ROOT/lib/door/door.sh"
+# shellcheck disable=SC1091  # door_need_uv + DOOR_UV_VERSION for the private-uv route
+. "$ROOT/lib/door/door-uv.sh"
 
-from core import cli
+# shellcheck disable=SC2034  # read by the sourced door.sh, not by this file
+DOOR_PROG=desktop-sync
+# shellcheck disable=SC2034
+DOOR_INTERACTIVE="bin/desktop-sync (run once on a terminal to fetch a private Python, no admin rights)"
 
-if __name__ == "__main__":
-    sys.exit(cli.main(sys.argv[1:]))
+MODE=cli
+ENTRY=
+case ${1:-} in
+  --hook)
+    ENTRY=${2:-}
+    case $ENTRY in
+      ""|-*|*/..*|*.py.*)
+        printf 'usage: desktop-sync --hook <entry.py> [args...]\ndesktop-sync: --hook needs the entry path, got: %s\n' "${2:-<none>}" >&2
+        exit 2 ;;
+    esac
+    MODE=hook; shift 2 ;;
+  --engine)
+    MODE=engine; shift ;;
+esac
+case $MODE in
+  hook)
+    case $ENTRY in
+      /*) ;;
+      *) ENTRY=$ROOT/$ENTRY ;;
+    esac ;;
+  engine) ENTRY="$SELF_DIR/sync_code_desktop.py" ;;
+  *)      ENTRY="$SELF_DIR/desktop-sync.py" ;;   # the wrapper's own .py sibling —
+                                                 # self-adapting (bin/ host, scripts/ portable)
+esac
+if [ ! -f "$ENTRY" ]; then
+  printf 'desktop-sync: entry not found: %s\n' "$ENTRY" >&2
+  exit 2
+fi
+
+out=$(door_need_python 3.9 2>&1); rc=$?
+py=
+case $rc in
+  0) py=$out ;;
+  2) printf '%s\n' "$out" >&2; exit 2 ;;  # DOOR_PYTHON set-but-invalid: fail loudly
+  *) reason=$out ;;
+esac
+
+# A private uv-fetched Python from an earlier interactive run is reused without asking
+# again (uv python find never downloads); PATH and CLT Python still win.
+if [ -z "$py" ]; then
+  _cds_uv=${DOOR_HOME:-$HOME/.local/share/door-kit}/uv-$DOOR_UV_VERSION/uv
+  if [ -x "$_cds_uv" ] && _cds_py=$("$_cds_uv" python find 3.9 2>/dev/null); then
+    py=$_cds_py
+  fi
+fi
+
+if [ -z "$py" ] && [ "$MODE" != hook ] && door_is_tty; then
+  MARK="${TMPDIR:-/tmp}/door-once-${DOOR_SESSION:-$PPID}/uv-offer"
+  if [ ! -e "$MARK" ]; then
+    printf '%s\n' 'desktop-sync: needs Python >= 3.9. Fetch a private Python via uv (~20 MB, no admin rights)? [y/N]' >&2
+    read -r ans || ans=
+    mkdir -p "$(dirname "$MARK")" 2>/dev/null
+    : > "$MARK" 2>/dev/null
+    case $ans in
+      [yY]|[yY][eE][sS])
+        # Only stdout is captured: fd 2 stays the terminal, so door_need_uv's door_is_tty
+        # check still sees a real tty inside $(...) — and on failure its ONE reason goes
+        # straight to the user's stderr.
+        if uv=$(DOOR_ALLOW_INSTALL=1 door_need_uv); then
+          "$uv" python install 3.9 >/dev/null 2>&1 || true
+          # stdout only: a stderr warning from uv must not pollute the python path
+          if py_out=$("$uv" python find 3.9 2>/dev/null); then
+            py=$py_out
+          else
+            # exit here: falling through would stack a second, generic reason on stderr
+            printf '%s\n' "desktop-sync: uv is installed but 'uv python find 3.9' found no Python 3.9 — run 'uv python install 3.9' once on a terminal" >&2
+            exit 1
+          fi
+        fi ;;
+    esac
+  fi
+fi
+
+if [ -z "$py" ]; then
+  if [ "$MODE" = hook ]; then
+    # Once per session, to STDOUT with exit 0: a hook's stdout with exit 0 is displayed
+    # (never breaks the session), and the floor probe classifies it WORKS, not SILENT
+    # (cc-door pattern). Marker key is pure-builtin; a hook never downloads anything.
+    door_once "sync-engine" "$reason" 2>&1
+    exit 0
+  fi
+  printf '%s\n' "$reason" >&2
+  exit 1
+fi
+
+case $py in
+  */*) PYDIR=${py%/*} ;;
+  *)   PYDIR=. ;;
+esac
+door_exec "$PYDIR" "$py" "$ENTRY" "$@"

@@ -100,7 +100,10 @@ class PortableLayoutTests(unittest.TestCase):
         skill = (REPO / "skills" / "desktop-sync" / "SKILL.md").read_text(encoding="utf-8")
         self.assertNotIn("2>/dev/null", skill)
         self.assertNotIn("|| python3", skill)
-        self.assertIn("${CLAUDE_SKILL_DIR}/scripts/desktop-sync", skill)
+        # 2.1.1 floor rollout: the host skill names the door wrapper (a floor-safe sh
+        # door); the portable build rewrites it to ${CLAUDE_SKILL_DIR}/scripts/
+        self.assertIn("${CLAUDE_SKILL_DIR}/../../bin/desktop-sync", skill)
+        self.assertNotIn("${CLAUDE_SKILL_DIR}/scripts/desktop-sync", skill)
         port_skill = (REPO / "portable" / "skills" / "desktop-sync" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("${CLAUDE_SKILL_DIR}/scripts/desktop-sync", port_skill)
         self.assertNotIn("../../bin/", port_skill)

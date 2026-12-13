@@ -5,8 +5,10 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3",
+            "command": "sh",
             "args": [
+              "${CLAUDE_PLUGIN_ROOT}/scripts/desktop-sync",
+              "--hook",
               "${CLAUDE_PLUGIN_ROOT}/scripts/sync_code_desktop.py"
             ]
           }

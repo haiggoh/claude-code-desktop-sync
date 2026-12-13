@@ -29,14 +29,32 @@ Runs automatically via a Claude Code **SessionStart hook**, and stays silent unl
 > list) can be synced automatically. See [`docs/SYNC-REFERENCE.md`](docs/SYNC-REFERENCE.md) for the full
 > matrix and the reasoning.
 
-## Requirements
+## Requirements and floor
+
+Floor-tested 2026-12-13 (dependency-floor rollout): every door was probed on an untouched macOS
+base floor (no Command Line Tools, curated base PATH) and at the CLT floor (`/usr/bin/python3`
+3.9, `/bin/bash` 3.2). `tests/test_doors.sh` asserts the verdicts (never a skip), and
+`rtc-ship.json` declares `python_floor: "3.9"` + `shell_floor: "3.2"`, gate-verified by
+`rtc-ship.sh --test-only`.
+
+| Feature (door) | Needs | On the floor | Root-free route |
+|---|---|---|---|
+| SessionStart hook (`hooks.json` → `sh bin/desktop-sync --hook <engine>`) | Python ≥ 3.9 | WORKS — with no usable Python it prints ONE reason once per session on stdout, exit 0; the session never breaks, and it never downloads or installs | Command Line Tools (`xcode-select --install`), or run `bin/desktop-sync` once on a terminal to fetch a private Python via uv (~20 MB, no admin rights) |
+| `bin/desktop-sync` v2 CLI (menu, status, plan, mcp, …) | Python ≥ 3.9 | REASON on stderr, exit 1 (non-TTY); on a TTY it offers the private-Python fetch once per session | same as above |
+| `bin/desktop-sync --engine` (skill's profile / project route) | Python ≥ 3.9 | REASON on stderr, exit 1 | same as above |
+| The sync itself (engine, stdlib only) | Python ≥ 3.9 | syncs + prints its `[claude-sync]` line when there is something to sync; silent when nothing changed | CLT or the private-Python fetch |
+| Standalone `install.py` route (`~/.claude/desktop-sync/`) | your own `python3` (the installer is a `.py` you run yourself) | not floor-safe by construction — the plugin route is the floor-safe one | `/plugin install claude-code-desktop-sync@haiggoh` |
+| Profiles + per-project `.mcp.json` (2.1.0 feature) | stdlib only | WORKS at the floor (same interpreter as the engine) | — |
+
+Full compatibility at the floor: **yes** — every door works or prints ONE reason naming the
+root-free route; nothing skips quietly. Floor-tested on macOS; Linux works wherever the base
+tools exist (Task 8 pilot pending). On Windows, use the standalone `install.py` route (the
+floor contract above is macOS/Linux; the installer resolves whichever interpreter you have).
 
 - Claude Code and/or Claude Desktop installed (the sync is a no-op if only one is present).
-- **Python 3.8+** (standard library only — no pip installs). The plugin hook runs `python3`, so it
-  must be on `PATH` (it is on macOS/Linux and with Microsoft Store Python on Windows). On Windows with
-  python.org Python (which installs `python`/`py`, not `python3`), use the standalone `install.py`
-  instead — it resolves whichever interpreter you have and writes an absolute path into the hook.
-- macOS, Windows, or Linux.
+- **Python ≥ 3.9** (standard library only — no pip installs) for anything above; the doors
+  locate it or tell you how to get it without admin rights.
+- macOS, Windows (standalone route), or Linux.
 
 ## Install
 
