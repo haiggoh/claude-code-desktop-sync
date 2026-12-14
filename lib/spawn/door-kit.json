@@ -1,7 +1,7 @@
 {
   "source": "run-to-completion",
   "kit": "spawn",
-  "kit_version": "1.17.4",
+  "kit_version": "1.17.5",
   "sha256": {
     "CONTRACT.md": "aa76b2840080c32877aa1ac7ac6897710ad47c5556c162b6df376270b86d2dfd",
     "labels.json": "63aef6ff28f6c2a1882756b51291f1df368b0e053508dc2a06ce0e562e4ab5ac",

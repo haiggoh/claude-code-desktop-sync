@@ -90,7 +90,9 @@ def test_hook_door_reason_path():
     if len(lines) != 1:
         problems.append("hook door must print exactly ONE reason line, got %d: %r"
                         % (len(lines), r.stdout))
-    for needle in ("needs Python >= 3.9", "xcode-select --install"):
+    # kit >= 1.17.5 words the token "needs python:" (lowercase, colon) — pin the
+    # version-bearing dependency name, not the kit's exact token casing
+    for needle in ("Python >= 3.9", "xcode-select --install"):
         if needle not in r.stdout:
             problems.append("hook door reason must name the dependency and root-free "
                             "route; missing %r in %r" % (needle, r.stdout))
@@ -124,7 +126,9 @@ def test_cli_door_reason_path():
     problems = []
     if r.returncode != 1:
         problems.append("cli door rc=%d (must be 1 without an interpreter)" % r.returncode)
-    for needle in ("needs Python >= 3.9", "xcode-select --install"):
+    # kit >= 1.17.5 words the token "needs python:" (lowercase, colon) — pin the
+    # version-bearing dependency name, not the kit's exact token casing
+    for needle in ("Python >= 3.9", "xcode-select --install"):
         if needle not in r.stderr:
             problems.append("cli door stderr must name the dependency and root-free "
                             "route; got %r" % r.stderr)
@@ -145,7 +149,7 @@ def test_engine_mode_reason_path():
     problems = []
     if r.returncode != 1:
         problems.append("--engine rc=%d (must be 1 without an interpreter)" % r.returncode)
-    if "needs Python >= 3.9" not in r.stderr:
+    if "Python >= 3.9" not in r.stderr:
         problems.append("--engine stderr must name the dependency and route: %r" % r.stderr)
     if os.path.exists(curl_flag):
         problems.append("--engine must not download without a TTY yes")
