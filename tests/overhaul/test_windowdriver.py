@@ -78,10 +78,13 @@ class ReceiptTests(unittest.TestCase):
 
 class DriverTests(unittest.TestCase):
     def test_driver_selection_by_platform(self):
-        self.assertEqual(wd.select_driver("darwin", has_osascript=True), "terminal-app")
-        self.assertEqual(wd.select_driver("darwin", has_osascript=False), "none")
-        self.assertEqual(wd.select_driver("win32", has_osascript=False), "windows-terminal")
-        self.assertEqual(wd.select_driver("linux", has_osascript=False), "none")
+        self.assertEqual(wd.select_driver("darwin", has_launcher=True), "terminal-app")
+        self.assertEqual(wd.select_driver("darwin", has_launcher=False), "none")
+        self.assertEqual(wd.select_driver("win32", has_launcher=False), "windows-terminal")
+        # Linux always routes to the linux driver: it probes GUI + emulator itself and
+        # prints ONE reason when neither exists — never a silent "none" (Task 8 port)
+        self.assertEqual(wd.select_driver("linux", has_launcher=False), "linux-terminal")
+        self.assertEqual(wd.select_driver("linux", has_launcher=True), "linux-terminal")
 
     def test_launch_with_fake_driver_states(self):
         with tempfile.TemporaryDirectory() as d:
