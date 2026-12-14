@@ -123,9 +123,9 @@ def _terminal_app_driver(argv, cwd, receipt_dir, launch_id):
     caller-side quoting is needed. SYNC_SPAWN_SINK is this repo's test fence,
     exported to the kit as SPAWN_SINK. Returns the kit's exit code."""
     kit = _spawn_kit_path()
-    if not kit.is_file():
+    if not (kit.is_file() and os.access(kit, os.X_OK)):
         import sys
-        sys.stderr.write("windowdriver: the vendored spawn kit is missing at %s\n" % kit)
+        sys.stderr.write("windowdriver: the vendored spawn kit is missing or not executable at %s\n" % kit)
         return 127
     env = dict(os.environ)
     if env.get("SYNC_SPAWN_SINK"):

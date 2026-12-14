@@ -52,10 +52,10 @@ if [ -z "$RTC_ROOT" ] || [ ! -x "$RTC_ROOT/bin/door-kit" ]; then
 fi
 for _kit in door spawn; do
   [ -f "lib/$_kit/door-kit.json" ] || continue
-  if ! "$RTC_ROOT/bin/door-kit" check --kit "$_kit" --against "$RTC_ROOT" .; then
-    _rc=$?
-    echo "✖ door-kit check FAILED for lib/$_kit (rc=$_rc): the vendored kit was hand-edited, is stale vs $RTC_ROOT, or the rtc source is unavailable (exit 4) — re-vendor with: $RTC_ROOT/bin/door-kit vendor --kit $_kit ." >&2
-    _kit_rc=$_rc
+  # NB: never `if ! cmd; then _rc=$?` — ! inverts the status, so $? is 0 there; capture with ||
+  "$RTC_ROOT/bin/door-kit" check --kit "$_kit" --against "$RTC_ROOT" . || _kit_rc=$?
+  if [ "$_kit_rc" != 0 ]; then
+    echo "✖ door-kit check FAILED for lib/$_kit (rc=$_kit_rc): the vendored kit was hand-edited, is stale vs $RTC_ROOT, or the rtc source is unavailable (exit 4) — re-vendor with: $RTC_ROOT/bin/door-kit vendor --kit $_kit ." >&2
   fi
 done
 [ "$_kit_rc" = 0 ] || exit "$_kit_rc"

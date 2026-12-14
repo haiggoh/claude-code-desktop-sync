@@ -296,6 +296,50 @@ class SpawnKitDriverTests(unittest.TestCase):
                            capture_output=True, encoding="utf-8", errors="replace", timeout=60)
         self.assertNotEqual(r.returncode, 0, "a missing rtc source FAILS the gate (never skips)")
 
+    def test_ship_gate_propagates_a_failing_door_kit_rc(self):
+        """Review 2026-12-14 (K9b, driver): `if ! cmd; then _rc=$?` captures 0 because !
+        inverts the status — a hand-edited/stale kit must fail the release with the
+        door-kit rc, never exit 0."""
+        gate = self.REPO / ".rtc" / "pre-flight.sh"
+        with tempfile.TemporaryDirectory() as d:
+            binp = Path(d) / "bin"
+            binp.mkdir()
+            dk = binp / "door-kit"
+            dk.write_text("#!/bin/sh\nexit 3\n")
+            dk.chmod(0o755)
+            env = dict(os.environ)
+            env["RTC_ROOT"] = d
+            r = subprocess.run(["bash", str(gate)], cwd=str(self.REPO), env=env,
+                               capture_output=True, encoding="utf-8", errors="replace", timeout=60)
+            self.assertEqual(r.returncode, 3,
+                             f"the gate must exit with door-kit's rc 3, got {r.returncode}: {r.stderr}")
+
+    def test_kit_present_but_not_executable_returns_127_not_a_traceback(self):
+        """Review 2026-12-14 (K9b, driver): a kit shipped without +x (bad archive
+        extraction) must report 127 like the missing-kit path, not raise PermissionError."""
+        with tempfile.TemporaryDirectory() as d:
+            kit = Path(d) / "spawn.sh"
+            kit.write_text("#!/bin/sh\n")
+            kit.chmod(0o644)
+            with mock.patch.object(wd, "_spawn_kit_path", return_value=kit):
+                rc = wd._terminal_app_driver(["/bin/echo", "hi"], d, d, "launch-test")
+            self.assertEqual(rc, 127)
+
+    def test_hostile_argv_words_round_trip_through_the_kit(self):
+        """Review 2026-12-14 (K9b, driver): quoting moved into the checksum-gated kit —
+        prove hostile argv words arrive in the sink record as the exact same argv list,
+        not re-joined or broken out of the AppleScript literal."""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            hostile = ['a"b\\c', '$HOME', '`id`', 'e;f', 'g h']
+            rc, sink, log = self._drive(root, ["/bin/echo"] + hostile, root, herdr=False)
+            self.assertEqual(rc, 0)
+            recs = self._sink_records(sink)
+            self.assertEqual(len(recs), 1)
+            self.assertEqual(recs[0]["argv"], ["/bin/echo"] + hostile,
+                             "every hostile word arrives as its own argv element")
+            self.assertTrue(self._no_real_driver_ran(log))
+
 
 if __name__ == "__main__":
     unittest.main()
