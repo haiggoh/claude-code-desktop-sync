@@ -1,5 +1,55 @@
 # Changelog
 
+## 2.2.2 — Linux port (Task 8 pilot): platform branches for the macOS-only calls
+
+### Added — Linux branches for every macOS-only call
+
+- `core/windowdriver.py`: the darwin driver is no longer the only launcher.
+  `select_driver` gains a `linux` platform branch and a new `_linux_driver`: with
+  `DISPLAY`/`WAYLAND_DISPLAY` set it runs the first terminal emulator on PATH
+  (`x-terminal-emulator`, `xterm`, `gnome-terminal`, `konsole`, `alacritty`, all
+  taking `-e sh -c <cmd>`) with argv kept a LIST (shlex-quoted into the single
+  `sh -c` string); with no GUI session or no emulator it prints ONE reason on
+  stderr naming the missing piece and exits 1 — never a silent no-op. The launcher
+  probe in `launch()` is now per platform (`osascript` on darwin, the emulator
+  check happens inside the linux driver), and a platform with no driver at all
+  gets ONE reason instead of the previous empty `request-error`. The kit's own
+  `FAILED <reason>` line is forwarded to stderr when the vendored kit exits
+  non-zero, so a failed darwin launch is no longer silent either.
+- The vendored spawn kit (`lib/spawn/spawn.sh` — osascript / `open` / `launchctl`)
+  is darwin-only by construction and is NOT edited (door-kit gate: hand-edits fail
+  the release). Tests pin that the linux branch never reaches it: on Linux a fenced
+  stub of every driver (`osascript`, `open`, `hc`, `launchctl`) stays uncalled, and
+  a VM positive control with stub `xterm` + `osascript` on PATH runs the emulator
+  and never touches osascript.
+
+### Fixed — three suite defects the Linux port surfaced
+
+- `tests/test_doors.py`: the seeded Desktop config path is now per platform
+  (`~/Library/Application Support/Claude` on Darwin, `$HOME/.config/Claude`
+  elsewhere, with `XDG_CONFIG_HOME`/`CLAUDE_DESKTOP_CONFIG` dropped from the test
+  env so the engine's resolution is unambiguous) — on Linux the macOS path made
+  the happy-path door check fail with an empty sync. The no-CLT reason-path
+  checks (an xcrun-shim simulation that has no Linux equivalent — on Linux
+  `/usr/bin/python3` is a real python) skip visibly on non-Darwin like their
+  siblings.
+- `tests/overhaul/test_portable.py`: the `dist/` gitignore probe (an unguarded
+  `git` call) now asserts the `.gitignore` rule textually when git is not on
+  PATH (the Debian 12 floor VM has no git and no admin route to install it).
+
+### Verification (Task 8 receipts)
+
+- macOS: `python3 tests/test_sync.py` EXIT:0, overhaul 135 tests OK EXIT:0,
+  `python3 tests/test_doors.py` EXIT:0, `sh tests/test_doors.sh` 9/9 probes
+  WORKS/REASON at the base and CLT floors (Task 7 floors unchanged).
+- Linux (Debian 12 VM, python3 3.11.2, git absent): the same three suite commands
+  all EXIT:0 (135 tests, 7 door passes + 4 visible macOS-only skips).
+- RED first: the new tests fail on the old code (failures=2, errors=3 — silent
+  request-error and no `_linux_driver`), the VM baseline suite was
+  `FAILED (errors=1, skipped=2)`, the planted macOS-only call (`osascript -e …`)
+  exits 127 on the VM, and three mutations of the branch (linux → `none`, silent
+  GUI reason, osascript-on-linux) each turned the suite red.
+
 ## 2.2.1 — M2 QC fix: identity scrub in the kit driver
 
 ### Fixed — the darwin kit driver scrubbed nothing (M2 cross-repo QC, 2026-12-14)

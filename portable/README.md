@@ -37,18 +37,23 @@ base floor (no Command Line Tools, curated base PATH) and at the CLT floor (`/us
 `rtc-ship.json` declares `python_floor: "3.9"` + `shell_floor: "3.2"`, gate-verified by
 `rtc-ship.sh --test-only`.
 
-| Feature (door) | Needs | On the floor | Root-free route |
-|---|---|---|---|
-| SessionStart hook (`hooks.json` → `sh bin/desktop-sync --hook <engine>`) | Python ≥ 3.9 | WORKS — with no usable Python it prints ONE reason once per session on stdout, exit 0; the session never breaks, and it never downloads or installs | Command Line Tools (`xcode-select --install`), or run `bin/desktop-sync` once on a terminal to fetch a private Python via uv (~20 MB, no admin rights) |
-| `bin/desktop-sync` v2 CLI (menu, status, plan, mcp, …) | Python ≥ 3.9 | REASON on stderr, exit 1 (non-TTY); on a TTY it offers the private-Python fetch once per session | same as above |
-| `bin/desktop-sync --engine` (skill's profile / project route) | Python ≥ 3.9 | REASON on stderr, exit 1 | same as above |
-| The sync itself (engine, stdlib only) | Python ≥ 3.9 | syncs + prints its `[claude-sync]` line when there is something to sync; silent when nothing changed | CLT or the private-Python fetch |
-| Standalone `install.py` route (`~/.claude/desktop-sync/`) | your own `python3` (the installer is a `.py` you run yourself) | not floor-safe by construction — the plugin route is the floor-safe one | `/plugin install claude-code-desktop-sync@haiggoh` |
-| Profiles + per-project `.mcp.json` (2.1.0 feature) | stdlib only | WORKS at the floor (same interpreter as the engine) | — |
+| Feature (door) | Needs | On the floor (macOS) | Linux | Root-free route |
+|---|---|---|---|---|
+| SessionStart hook (`hooks.json` → `sh bin/desktop-sync --hook <engine>`) | Python ≥ 3.9 | WORKS — with no usable Python it prints ONE reason once per session on stdout, exit 0; the session never breaks, and it never downloads or installs | WORKS / REASON (same sh door; on Linux `/usr/bin/python3` is a real python, so the reason appears only when no python3 exists) | Command Line Tools (`xcode-select --install`) on macOS, your distro's `python3` on Linux, or run `bin/desktop-sync` once on a terminal to fetch a private Python via uv (~20 MB, no admin rights) |
+| `bin/desktop-sync` v2 CLI (menu, status, plan, mcp, …) | Python ≥ 3.9 | REASON on stderr, exit 1 (non-TTY); on a TTY it offers the private-Python fetch once per session | same (REASON / TTY fetch) | same as above |
+| `bin/desktop-sync --engine` (skill's profile / project route) | Python ≥ 3.9 | REASON on stderr, exit 1 | same | same as above |
+| The sync itself (engine, stdlib only) | Python ≥ 3.9 | syncs + prints its `[claude-sync]` line when there is something to sync; silent when nothing changed | WORKS — the Desktop config path is resolved per platform: `~/Library/Application Support/Claude` on macOS, `~/.config/Claude` (`$XDG_CONFIG_HOME`) on Linux, `%APPDATA%\Claude` on Windows | CLT or the private-Python fetch |
+| Window launch (`core/windowdriver.py`, native surface) | macOS: `osascript` via the vendored spawn kit · Windows: `cmd /c` · Linux: a terminal emulator + GUI session | WORKS (the kit opens a Herdr tab or a Terminal window) | WORKS with `DISPLAY`/`WAYLAND_DISPLAY` and an emulator on PATH (`x-terminal-emulator`, `xterm`, `gnome-terminal`, `konsole`, `alacritty`); otherwise ONE reason on stderr naming the missing piece. The vendored spawn kit is darwin-only by design (its osascript/launchctl surface) and is never invoked on Linux | the emulator comes from the distro (admin route; informational only — the launch is not floor-required) |
+| Standalone `install.py` route (`~/.claude/desktop-sync/`) | your own `python3` (the installer is a `.py` you run yourself) | not floor-safe by construction — the plugin route is the floor-safe one | same (works wherever your own python3 does) | `/plugin install claude-code-desktop-sync@haiggoh` |
+| Profiles + per-project `.mcp.json` (2.1.0 feature) | stdlib only | WORKS at the floor (same interpreter as the engine) | WORKS (same interpreter as the engine) | — |
 
 Full compatibility at the floor: **yes** — every door works or prints ONE reason naming the
-root-free route; nothing skips quietly. Floor-tested on macOS; Linux works wherever the base
-tools exist (Task 8 pilot pending). On Windows, use the standalone `install.py` route (the
+root-free route; nothing skips quietly. Floor-tested on macOS, and the Linux port (Task 8
+pilot) is verified on a Debian 12 VM: the full suite is green there (`test_sync` + overhaul
+135 tests + door tests all EXIT:0) and every macOS-only call either has a Linux equivalent
+(`xdg`-style config paths, terminal emulator for the window launch) or ONE named reason —
+the vendored spawn kit's osascript surface stays darwin-only and is never reached on Linux.
+On Windows, use the standalone `install.py` route (the
 floor contract above is macOS/Linux; the installer resolves whichever interpreter you have).
 
 - Claude Code and/or Claude Desktop installed (the sync is a no-op if only one is present).

@@ -51,9 +51,14 @@ def _run(argv, env, stdin_text=None):
 def _seed_configs(home, server="floor-foo"):
     """Minimal Code + Desktop configs so the engine has a real sync to do (the audit's
     CLT SILENT was the engine's CORRECT silence with nothing to sync — with a fixture it
-    must print its [claude-sync] line)."""
+    must print its [claude-sync] line). The Desktop path is per-platform (Linux Task 8):
+    ~/Library/... on Darwin, else $HOME/.config/Claude (the callers drop XDG_CONFIG_HOME
+    so the resolution is unambiguous)."""
     code = os.path.join(home, ".claude.json")
-    desk_dir = os.path.join(home, "Library", "Application Support", "Claude")
+    if os.uname().sysname == "Darwin":
+        desk_dir = os.path.join(home, "Library", "Application Support", "Claude")
+    else:
+        desk_dir = os.path.join(home, ".config", "Claude")
     os.makedirs(desk_dir, exist_ok=True)
     with open(code, "w", encoding="utf-8") as f:
         json.dump({"mcpServers": {server: {"command": "/bin/echo", "args": ["hi"]}}}, f)
@@ -61,6 +66,15 @@ def _seed_configs(home, server="floor-foo"):
               encoding="utf-8") as f:
         json.dump({"mcpServers": {}}, f)
     return code, os.path.join(desk_dir, "claude_desktop_config.json")
+
+
+def _isolated_home_env(home):
+    """A deterministic env: HOME + TMPDIR isolated, and the platform-dependent Desktop
+    path overrides off (on Linux they would move the config out of $HOME/.config)."""
+    env = dict(os.environ, HOME=home, TMPDIR=home)
+    env.pop("XDG_CONFIG_HOME", None)
+    env.pop("CLAUDE_DESKTOP_CONFIG", None)
+    return env
 
 
 def test_hooks_json_routes_through_the_door():
@@ -189,7 +203,7 @@ def test_hook_door_syncs_when_configs_present():
     HOME it syncs and prints its [claude-sync] line on stdout, exit 0 — the audit's
     CLT-floor SILENT verdict was this engine's correct silence with NOTHING to sync."""
     home = tempfile.mkdtemp()
-    env = dict(os.environ, HOME=home, TMPDIR=home)
+    env = _isolated_home_env(home)
     desk = _seed_configs(home)[1]
     r = _run([WRAPPER, "--hook", ENGINE], env, stdin_text='{"session_id":"doors"}')
     problems = []
@@ -210,7 +224,7 @@ def test_hook_door_quiet_when_nothing_to_sync():
     """Empty isolated HOME: the engine's no-findings contract is SILENT exit 0 — the
     reason is ONLY for the missing-interpreter path."""
     home = tempfile.mkdtemp()
-    env = dict(os.environ, HOME=home, TMPDIR=home)
+    env = _isolated_home_env(home)
     r = _run([WRAPPER, "--hook", ENGINE], env, stdin_text='{"session_id":"doors"}')
     problems = []
     if r.returncode != 0:
@@ -254,7 +268,7 @@ def test_wrapper_sources_the_uv_library():
 
 CHECKS = [("hooks.json routes through the door", test_hooks_json_routes_through_the_door),
           ("hook door reason path (no CLT, spawn seam)", test_hook_door_reason_path),
-          ("hook door reason once per session", test_hook_door_reason_once_per_session),
+          ("hook door reason once per session (no CLT)", test_hook_door_reason_once_per_session),
           ("cli door reason path (no CLT, no TTY)", test_cli_door_reason_path),
           ("engine mode reason path (no CLT, no TTY)", test_engine_mode_reason_path),
           ("door execs the CLI entry when python is present",

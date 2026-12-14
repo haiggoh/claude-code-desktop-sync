@@ -8,6 +8,8 @@ no auto-relaunch on uncertain acceptance, hostile path quoting.
 Run: python3 -m unittest discover -s tests/overhaul -p 'test_*.py'
 """
 
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -70,10 +72,13 @@ class ReceiptTests(unittest.TestCase):
 
 class DriverTests(unittest.TestCase):
     def test_driver_selection_by_platform(self):
-        self.assertEqual(wd.select_driver("darwin", has_osascript=True), "terminal-app")
-        self.assertEqual(wd.select_driver("darwin", has_osascript=False), "none")
-        self.assertEqual(wd.select_driver("win32", has_osascript=False), "windows-terminal")
-        self.assertEqual(wd.select_driver("linux", has_osascript=False), "none")
+        self.assertEqual(wd.select_driver("darwin", has_launcher=True), "terminal-app")
+        self.assertEqual(wd.select_driver("darwin", has_launcher=False), "none")
+        self.assertEqual(wd.select_driver("win32", has_launcher=False), "windows-terminal")
+        # Linux always routes to the linux driver: it probes GUI + emulator itself and
+        # prints ONE reason when neither exists — never a silent "none" (Task 8 port)
+        self.assertEqual(wd.select_driver("linux", has_launcher=False), "linux-terminal")
+        self.assertEqual(wd.select_driver("linux", has_launcher=True), "linux-terminal")
 
     def test_launch_with_fake_driver_states(self):
         with tempfile.TemporaryDirectory() as d:
@@ -243,19 +248,102 @@ class SpawnKitDriverTests(unittest.TestCase):
                              "win32 driver still runs cmd /c with the argv LIST")
             self.assertFalse(sink.exists(), "the win32 driver never touches the spawn kit")
 
-    def test_none_driver_unchanged_never_reaches_the_kit(self):
+    def test_none_platform_prints_one_reason_and_never_reaches_the_kit(self):
+        """Task 8 port: a platform with no driver (here freebsd) must print ONE reason
+        on stderr and return request-error — never a silent no-op (RED before the
+        branch: the old code returned request-error with EMPTY stderr)."""
         with tempfile.TemporaryDirectory() as d:
             root = Path(d).resolve()
             drivers, log, hc, sink, cfg = self._fence(root)
             updates = {"PATH": os.pathsep.join([str(drivers), os.environ.get("PATH", "")]),
                        "SYNC_SPAWN_SINK": str(sink)}
-            with mock.patch.dict(os.environ, updates, clear=False):
+            buf = io.StringIO()
+            with mock.patch.dict(os.environ, updates, clear=False), \
+                 mock.patch.object(wd, "_which", return_value=None), \
+                 contextlib.redirect_stderr(buf):
                 for k in ("CLAUDE_CODE_ENTRYPOINT", "HC_TERMINAL_ID", "TERM_PROGRAM", "SPAWN_HC_BIN"):
                     os.environ.pop(k, None)
-                r = wd.launch(["/bin/echo", "hi"], cwd=str(root), platform="linux",
-                              wait_seconds=0.1, poll_interval=0.05, receipt_parent=str(root))
+                r = wd.launch(["/bin/echo", "hi"], cwd=str(root), platform="freebsd",
+                              wait_seconds=1, poll_interval=0.05, receipt_parent=str(root))
             self.assertEqual(r.state, "request-error", "the none driver makes no launch")
+            self.assertIn("windowdriver:", buf.getvalue(), "ONE reason on stderr, never silent")
             self.assertFalse(sink.exists(), "the none driver never reaches the kit")
+            self.assertTrue(self._no_real_driver_ran(log))
+
+    def test_linux_launch_without_gui_or_emulator_prints_one_reason(self):
+        """Task 8 port, RED-first case: on Linux with no DISPLAY/WAYLAND_DISPLAY and no
+        terminal emulator on PATH, launch must print ONE reason on stderr and return
+        request-error — and must NEVER invoke the vendored (darwin-only) spawn kit.
+        Before the platform branch this was request-error with empty stderr (SILENT)."""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            drivers, log, hc, sink, cfg = self._fence(root)
+            updates = {"PATH": os.pathsep.join([str(drivers), "/usr/bin", "/bin"]),
+                       "SYNC_SPAWN_SINK": str(sink)}
+            buf = io.StringIO()
+            with mock.patch.dict(os.environ, updates, clear=False), \
+                 mock.patch.object(wd, "_which", return_value=None), \
+                 contextlib.redirect_stderr(buf):
+                for k in ("DISPLAY", "WAYLAND_DISPLAY", "CLAUDE_CODE_ENTRYPOINT",
+                          "HC_TERMINAL_ID", "TERM_PROGRAM", "SPAWN_HC_BIN"):
+                    os.environ.pop(k, None)
+                r = wd.launch(["/bin/echo", "hi"], cwd=str(root), platform="linux",
+                              wait_seconds=1, poll_interval=0.05, receipt_parent=str(root))
+            self.assertEqual(r.state, "request-error")
+            reason = buf.getvalue()
+            self.assertIn("windowdriver:", reason)
+            self.assertIn("GUI session", reason, "the reason must name the missing GUI session")
+            self.assertFalse(sink.exists(), "the linux driver never reaches the vendored kit")
+            self.assertTrue(self._no_real_driver_ran(log), "no osascript/open/hc/launchctl ran")
+
+    def test_linux_driver_runs_emulator_with_argv_list_never_osascript(self):
+        """Linux happy path: with DISPLAY set and an emulator on PATH, the driver runs
+        `<emu> -e sh -c <cd cwd && argv...>` with argv kept a LIST (shlex-quoted into the
+        single sh -c string) and never touches osascript."""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            seen = []
+
+            class _R:
+                returncode = 0
+
+            def fake_run(cmd, **kw):
+                seen.append(list(cmd))
+                return _R()
+
+            def fake_which(c):
+                return "/fake/xterm" if c == "xterm" else None
+
+            with mock.patch.object(wd, "_which", side_effect=fake_which), \
+                 mock.patch.object(wd.subprocess, "run", side_effect=fake_run), \
+                 mock.patch.dict(os.environ, {"DISPLAY": ":0"}, clear=False):
+                rc = wd._linux_driver(["/bin/echo", "a; b", 'x"y'], str(root), str(root), "lt")
+            self.assertEqual(rc, 0)
+            self.assertEqual(len(seen), 1)
+            cmd = seen[0]
+            self.assertEqual(cmd[0], "/fake/xterm")
+            self.assertEqual(cmd[1:4], ["-e", "sh", "-c"])
+            self.assertIn("cd ", cmd[4])
+            self.assertIn("a; b", cmd[4])
+            self.assertIn('x"y', cmd[4])
+            self.assertNotIn("osascript", str(cmd))
+
+    def test_linux_driver_checks_gui_before_emulator(self):
+        """No DISPLAY/WAYLAND_DISPLAY -> reason naming it, and the emulator is never
+        even started (no wasted subprocess)."""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            run_mock = mock.Mock()
+            buf = io.StringIO()
+            with mock.patch.object(wd, "_which", return_value="/fake/xterm"), \
+                 mock.patch.object(wd.subprocess, "run", run_mock), \
+                 contextlib.redirect_stderr(buf):
+                for k in ("DISPLAY", "WAYLAND_DISPLAY"):
+                    os.environ.pop(k, None)
+                rc = wd._linux_driver(["/bin/echo"], str(root), str(root), "lt")
+            self.assertEqual(rc, 1)
+            self.assertIn("DISPLAY", buf.getvalue())
+            run_mock.assert_not_called()
 
     def test_kit_failure_is_surfaced_not_swallowed(self):
         """A FAILED kit outcome must reach the caller as a non-zero code (launch maps

@@ -7,6 +7,7 @@ Run: python3 -m unittest discover -s tests/overhaul -p 'test_*.py'
 
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -130,10 +131,17 @@ class PortableLayoutTests(unittest.TestCase):
         # probe a FILE path: the `dist/` ignore rule is dir-only, which does not
         # match the bare name when dist/ does not exist (fresh CI checkout).
         # safe.directory=* covers root-run containers (dubious-ownership exit 128).
-        r = subprocess.run(["git", "-c", "safe.directory=*", "-C", str(REPO),
-                            "check-ignore", "dist/probe.zip"], capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, "dist/ must be gitignored (rc=%d, %s)"
-                         % (r.returncode, r.stderr.strip()))
+        # No git on PATH (the Linux floor VM, no admin to install it): assert the
+        # rule textually instead — the skip is for git's absence, not the check.
+        if shutil.which("git"):
+            r = subprocess.run(["git", "-c", "safe.directory=*", "-C", str(REPO),
+                                "check-ignore", "dist/probe.zip"], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, "dist/ must be gitignored (rc=%d, %s)"
+                             % (r.returncode, r.stderr.strip()))
+        else:
+            rules = [ln.strip() for ln in
+                     (REPO / ".gitignore").read_text(encoding="utf-8").splitlines()]
+            self.assertIn("dist/", rules, "dist/ ignore rule present in .gitignore")
 
 
 if __name__ == "__main__":

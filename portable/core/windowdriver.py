@@ -6,7 +6,11 @@ password banner, no personal ~/.claude/scripts dependency). On darwin the window
 is opened by the vendored spawn kit (lib/spawn/spawn.sh, `open --surface auto`):
 the same surface as the caller — a Herdr tab when the terminal id is live,
 Terminal otherwise — and the kit owns the AppleScript and its quoting. The shell
-layer stays a pure argv LIST (never joined), handed to the kit whole.
+layer stays a pure argv LIST (never joined), handed to the kit whole. On Linux
+(Task 8 port) the vendored kit (osascript/open/launchctl — macOS-only) is never
+invoked: _linux_driver opens the window through a terminal emulator instead and
+prints ONE reason when there is no GUI session or no emulator. On Windows the
+driver stays cmd /c.
 
 Per-launch receipts (plan §6.4): unique unpredictable launch ID, exclusively
 created private receipt dir with a .owned marker, atomic receipt file written
@@ -22,12 +26,18 @@ Stdlib only; Python 3.8 compatible.
 import json
 import os
 import secrets
+import shlex
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
 
 RECEIPT_VERSION = 1
+
+# Linux terminal emulators tried in order; all accept `-e sh -c <cmd>`.
+LINUX_TERMINAL_EMULATORS = ("x-terminal-emulator", "xterm", "gnome-terminal",
+                            "konsole", "alacritty")
 
 # The plan-wide session-identity set (11 vars; mirrors motion-pipeline util.leaked_vars and
 # get-haiggoh_core.SESSION_IDENTITY_VARS — M2 QC 2026-12-14): a window opened from a running
@@ -110,12 +120,17 @@ def shell_argv_list(argv):
     return [str(a) for a in argv]
 
 
-def select_driver(platform, has_osascript):
+def select_driver(platform, has_launcher):
+    """has_launcher: a native surface launcher exists (osascript on darwin). Linux
+    always gets the linux driver — it probes GUI + emulator itself and prints ONE
+    reason when neither exists, so a launch never silently no-ops (Task 8)."""
     if platform == "darwin":
-        return "terminal-app" if has_osascript else "none"
+        return "terminal-app" if has_launcher else "none"
     if platform == "win32":
         return "windows-terminal"
-    return "none"  # linux/headless: direct/conversational fallback (plan §6.4)
+    if platform.startswith("linux"):
+        return "linux-terminal"
+    return "none"  # other unix/headless: fallback reason in launch() (plan §6.4)
 
 
 def _spawn_kit_path():
@@ -133,7 +148,6 @@ def _terminal_app_driver(argv, cwd, receipt_dir, launch_id):
     exported to the kit as SPAWN_SINK. Returns the kit's exit code."""
     kit = _spawn_kit_path()
     if not (kit.is_file() and os.access(kit, os.X_OK)):
-        import sys
         sys.stderr.write("windowdriver: the vendored spawn kit is missing or not executable at %s\n" % kit)
         return 127
     env = {k: v for k, v in os.environ.items() if k not in SESSION_IDENTITY_VARS}
@@ -143,6 +157,38 @@ def _terminal_app_driver(argv, cwd, receipt_dir, launch_id):
            "--title", "Claude Code", "--"] + shell_argv_list(argv)
     r = subprocess.run(cmd, env=env, capture_output=True,
                        encoding="utf-8", errors="replace")
+    if r.returncode != 0 and r.stdout:
+        # the kit prints its FAILED <reason> line on stdout — forward it so a failed
+        # launch is never silent (the caller only sees the exit code otherwise)
+        sys.stderr.write(r.stdout if r.stdout.endswith("\n") else r.stdout + "\n")
+    return r.returncode
+
+
+def _linux_driver(argv, cwd, receipt_dir, launch_id):
+    """Linux (Task 8 port): open a real terminal window through the first terminal
+    emulator on PATH (all take `-e sh -c <cmd>`), after a GUI-session check
+    (DISPLAY or WAYLAND_DISPLAY). No GUI or no emulator -> ONE reason on stderr,
+    exit 1 — never a silent no-op, and never the vendored macOS-only spawn kit.
+    argv stays a LIST; it is shlex-quoted into the single `sh -c` string."""
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        sys.stderr.write("windowdriver: window launch on Linux needs a GUI session "
+                         "(set DISPLAY or WAYLAND_DISPLAY)\n")
+        return 1
+    emu = None
+    for cand in LINUX_TERMINAL_EMULATORS:
+        found = _which(cand)
+        if found:
+            emu = found
+            break
+    if emu is None:
+        sys.stderr.write("windowdriver: window launch on Linux needs a terminal emulator "
+                         "(one of: %s); on macOS this uses osascript\n"
+                         % ", ".join(LINUX_TERMINAL_EMULATORS))
+        return 1
+    inner = "cd " + shlex.quote(str(cwd)) + " && " + " ".join(shlex.quote(a) for a in argv)
+    r = subprocess.run([emu, "-e", "sh", "-c", inner], cwd=cwd, capture_output=True)
+    if r.returncode != 0:
+        sys.stderr.write("windowdriver: terminal emulator %s exited %d\n" % (emu, r.returncode))
     return r.returncode
 
 
@@ -163,10 +209,15 @@ def launch(argv, cwd, driver=None, platform=None, wait_seconds=30, poll_interval
     # the target may reference its own receipt dir via this whole-token placeholder
     argv = [a.replace("{receipt_dir}", str(rdir)) for a in argv]
     if driver is None:
-        has_osascript = _which("osascript") is not None
-        kind = select_driver(platform, has_osascript)
-        driver = {"terminal-app": _terminal_app_driver, "windows-terminal": _windows_driver}.get(kind)
+        has_launcher = (_which("osascript") is not None) if platform == "darwin" else True
+        kind = select_driver(platform, has_launcher)
+        driver = {"terminal-app": _terminal_app_driver,
+                  "linux-terminal": _linux_driver,
+                  "windows-terminal": _windows_driver}.get(kind)
         if driver is None:
+            sys.stderr.write("windowdriver: window launch on %s needs macOS (osascript), "
+                             "Windows (cmd /c), or Linux (a terminal emulator with "
+                             "DISPLAY/WAYLAND_DISPLAY)\n" % platform)
             return LaunchResult("request-error", launch_id, str(rdir))
     rc = driver(argv, str(cwd), str(rdir), launch_id)
     if rc != 0:
