@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.2.2 — 2026-12-14 — windows smoke CI: skip POSIX-kit tests on win32, mock the cmd seam
+
+### Fixed
+- **The windows-latest smoke job no longer fails.** Every failure on 2026-12-14 was a test exec'ing a POSIX `#!/bin/sh` script (the vendored spawn kit, door-kit, `bin/desktop-sync` door wrapper, `bash .rtc/pre-flight.sh`) — Windows cannot exec those (`OSError WinError 193`), 17 errors + 2 fails, pre-existing since before 2.1.1 (runs at 91c58f1 and 93df0293 fail identically). The kit-path tests in `tests/overhaul/test_windowdriver.py` and the CLI-spawning classes in `test_cli_menu.py` are now `POSIX_ONLY` (skipIf win32) — the win32 driver bypasses the kit by design and keeps its own test, which on win32 records the argv at the `subprocess.run` seam instead of a PATH fence (CreateProcess appends only `.exe`, so `cmd` cannot be fenced from PATH). Static cross-check: all 19 CI-failing tests are guarded or seam-fixed; mac suite unchanged (132 OK).
+
+### Tests
+- `tests/test_sync.py`, overhaul discover (132 tests OK), `test_doors.py`, `test_doors.sh` all green locally; the windows job's verdict comes from the CI matrix on this push.
+
 ## 2.2.1 — M2 QC fix: identity scrub in the kit driver
 
 ### Fixed — the darwin kit driver scrubbed nothing (M2 cross-repo QC, 2026-12-14)

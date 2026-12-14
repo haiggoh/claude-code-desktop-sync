@@ -21,6 +21,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 import harness
 from core import menu as menu_mod
 
+# 2.2.2: bin/desktop-sync is the sh door wrapper (lib/door kit) — POSIX sh, so Windows
+# cannot exec it (OSError WinError 193), which failed every CLI-spawning test on the
+# windows-smoke job (2026-12-14). Menu-spec validation stays platform-free and runs
+# everywhere; the three CLI-spawning classes are POSIX-only.
+POSIX_ONLY = unittest.skipIf(sys.platform == "win32",
+                             "bin/desktop-sync is a POSIX sh door — WinError 193 on Windows")
+
 REPO = Path(__file__).resolve().parent.parent.parent
 ENTRY = REPO / "bin" / "desktop-sync"
 
@@ -36,6 +43,7 @@ def run_cli(args, root, stdin_text=None):
     return r
 
 
+@POSIX_ONLY
 class CLITests(unittest.TestCase):
     def test_help_runs_no_menu_no_writes(self):
         with tempfile.TemporaryDirectory() as d:
@@ -170,6 +178,7 @@ class MenuSpecValidatorTests(unittest.TestCase):
                          "whole-token substitution keeps the answer ONE argv element")
 
 
+@POSIX_ONLY
 class PlainMenuTests(unittest.TestCase):
     def test_blank_enter_is_preview_not_apply(self):
         with tempfile.TemporaryDirectory() as d:
@@ -237,6 +246,7 @@ GET_HAIGGOH_SRC = Path(os.environ.get("GET_HAIGGOH_SRC",
                                       str(Path.home() / "ClaudeWorkspace" / "get-haiggoh")))
 
 
+@POSIX_ONLY
 class GetHaiggohContract(unittest.TestCase):
     """2.0.1: get-haiggoh (docs/menu-spec.md) probes `<argv> --menu-spec` (a FLAG) and opens
     menus with `--return-to get-haiggoh`. 2.0.0 had only the `menu-spec` SUBCOMMAND, so the
