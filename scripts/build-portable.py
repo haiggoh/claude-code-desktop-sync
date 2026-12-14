@@ -62,6 +62,10 @@ COPIES = [
     ("lib/door/door-uv.sh", "lib/door/door-uv.sh"),
     ("lib/door/needs", "lib/door/needs"),
     ("lib/door/door-kit.json", "lib/door/door-kit.json"),
+    ("lib/spawn/spawn.sh", "lib/spawn/spawn.sh"),                                # vendored spawn kit (K9b)
+    ("lib/spawn/pretrust.py", "lib/spawn/pretrust.py"),
+    ("lib/spawn/labels.json", "lib/spawn/labels.json"),
+    ("lib/spawn/CONTRACT.md", "lib/spawn/CONTRACT.md"),
     ("skills/desktop-sync/scripts/sync_code_desktop.py", "bin/sync_code_desktop.py"),  # skill-invoked
     ("skills/desktop-sync/scripts/desktop-sync", "bin/desktop-sync"),            # skill door
     ("skills/desktop-sync/scripts/desktop-sync.py", "bin/desktop-sync.py"),      # skill door CLI sibling
@@ -150,6 +154,13 @@ COMPONENTS = [
      "surfaces": {"chat": True, "cowork": True, "code": True},
      "notes": "vendored lib/door kit (run-to-completion, sha-stamped in door-kit.json), "
               "copied verbatim; the door's floor check needs it at the portable root"},
+    {"path": "lib/spawn/", "kind": "package", "adaptation_class": "mechanical",
+     "evidence_level": "source-inspected",
+     "surfaces": {"chat": False, "cowork": False, "code": True},
+     "notes": "vendored lib/spawn kit (run-to-completion, door-kit, K9b plan "
+              "2026-12-12-native-surface-spawning), copied verbatim; core/windowdriver.py "
+              "opens its darwin window through it, so it must sit next to core/ in the "
+              "package; never edited here, re-vendored and pinned by the pre-flight gate"},
     {"path": "scripts/desktop-sync", "kind": "script", "adaptation_class": "mechanical",
      "evidence_level": "fixture-tested",
      "surfaces": {"chat": False, "cowork": True, "code": True},

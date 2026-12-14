@@ -2,10 +2,11 @@
 
 Reuse-first: an installed helper is only used through a qualified adapter;
 otherwise this repo's OWN nonprivileged launcher runs (no sudo-named helper, no
-password banner, no personal ~/.claude/scripts dependency). macOS uses
-Terminal.app via osascript with the AppleScript string built in Python (escape
-backslash + quote); the shell layer stays a pure argv LIST (never joined), so
-quoting is enforced independently at both layers.
+password banner, no personal ~/.claude/scripts dependency). On darwin the window
+is opened by the vendored spawn kit (lib/spawn/spawn.sh, `open --surface auto`):
+the same surface as the caller — a Herdr tab when the terminal id is live,
+Terminal otherwise — and the kit owns the AppleScript and its quoting. The shell
+layer stays a pure argv LIST (never joined), handed to the kit whole.
 
 Per-launch receipts (plan §6.4): unique unpredictable launch ID, exclusively
 created private receipt dir with a .owned marker, atomic receipt file written
@@ -95,14 +96,6 @@ def validate_receipt(rdir, launch_id, max_age=300):
     return doc
 
 
-def applescript_quote(value):
-    """Escape for an AppleScript double-quoted string literal: backslash first,
-    then quote. Newlines/tabs are not allowed raw in the literal — encode them."""
-    out = value.replace("\\", "\\\\").replace('"', '\\"')
-    out = out.replace("\n", "\\n").replace("\t", "\\t").replace("\r", "\\r")
-    return out
-
-
 def shell_argv_list(argv):
     """The shell layer is always a LIST — never joined into a string."""
     return [str(a) for a in argv]
@@ -116,21 +109,32 @@ def select_driver(platform, has_osascript):
     return "none"  # linux/headless: direct/conversational fallback (plan §6.4)
 
 
+def _spawn_kit_path():
+    """The vendored spawn kit, resolved next to this repo (never a hardcoded path):
+    core/ sits directly under the repo root, which carries lib/spawn/."""
+    return Path(__file__).resolve().parents[1] / "lib" / "spawn" / "spawn.sh"
+
+
 def _terminal_app_driver(argv, cwd, receipt_dir, launch_id):
-    """osascript `do script` with the command encoded as an argv list inside the
-    shell text; cwd encoded via a shell-quoted `cd`; AppleScript layer escaped
-    by applescript_quote. Returns the osascript exit code."""
-    shell_text = "cd %s && %s" % (_shell_quote(str(cwd)), " ".join(_shell_quote(a) for a in argv))
-    script = ('tell application "Terminal"\n  activate\n  do script "%s"\nend tell'
-              % applescript_quote(shell_text))
-    r = subprocess.run(["osascript", "-e", script], capture_output=True,
+    """K9b: open on the caller's native surface through the vendored spawn kit
+    (`lib/spawn/spawn.sh open --surface auto`) — a Herdr tab when the terminal id
+    is live, Terminal otherwise; the kit owns the AppleScript and its quoting and
+    real-paths the cwd. argv stays a LIST handed over whole behind `--`, so no
+    caller-side quoting is needed. SYNC_SPAWN_SINK is this repo's test fence,
+    exported to the kit as SPAWN_SINK. Returns the kit's exit code."""
+    kit = _spawn_kit_path()
+    if not kit.is_file():
+        import sys
+        sys.stderr.write("windowdriver: the vendored spawn kit is missing at %s\n" % kit)
+        return 127
+    env = dict(os.environ)
+    if env.get("SYNC_SPAWN_SINK"):
+        env["SPAWN_SINK"] = env["SYNC_SPAWN_SINK"]
+    cmd = [str(kit), "open", "--surface", "auto", "--cwd", str(cwd),
+           "--title", "Claude Code", "--"] + shell_argv_list(argv)
+    r = subprocess.run(cmd, env=env, capture_output=True,
                        encoding="utf-8", errors="replace")
     return r.returncode
-
-
-def _shell_quote(arg):
-    """POSIX single-quote escaping for the shell layer: ' -> '\\'' """
-    return "'" + str(arg).replace("'", "'\\''") + "'"
 
 
 def _windows_driver(argv, cwd, receipt_dir, launch_id):

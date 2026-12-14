@@ -1,7 +1,7 @@
 {
   "schema": "haiggoh-portable-build/1",
   "source_repo": "https://github.com/haiggoh/claude-code-desktop-sync",
-  "source_commit": "068c35f53a0165399a34c7cd97d05bca16f99dfd",
+  "source_commit": "91c58f1c8b9de7ded1b30f4c6473ac5bdcc4a77d",
   "builder": "scripts/build-portable.py",
   "builder_version": "1.4.0",
   "transform_version": "2",
@@ -26,13 +26,17 @@
     "core/planner.py": "cb8504e9aa8d537ff1457cf6a70db0ab7837ecf0da1d6aea8bc9bca2a5d61637",
     "core/records.py": "84471ae43b1d203ef7b0fc61f55ca08b8934b71983c961d274f5a1db834c3c4b",
     "core/state.py": "bd86f8ed8d5afc0b824ce8fcd06b26d7b92c03a22f783093b3d750e3d109c686",
-    "core/windowdriver.py": "7ef450d7f1c83b041b87e5b86567a2b6430f7b581939cd62778468e0d65b59de",
+    "core/windowdriver.py": "7a021c4b61ab9c8eb4fbe5a4a4dee96962b22cf7405fced730b916e5a49fc941",
     "docs/SYNC-REFERENCE.md": "e08f22cbe0f6916d6693b74768e83d3ad8f42b3435157014f1083249b921b562",
     "hooks/hooks.json": "61f654092461d55d271f20d58fb76ab19d34084d2bd397cf9aa9d5df1c43c266",
     "lib/door/door-kit.json": "4a1bada7071e52484905a683a366c57009b7cd9247dd4c335cba01ba4b1de070",
     "lib/door/door-uv.sh": "39f650fd9615b1312ce767b657d6d80596d89dca4919b109967918e47551eeb9",
     "lib/door/door.sh": "201756023b6f6f489c66aada975f29ab7f9c244fd1d2e8fdaee66285ad076aaf",
     "lib/door/needs": "474ff562ee1a34a3563f1cc8020903cf79dce4ee19dfd9d6974de531b4cbfafa",
+    "lib/spawn/CONTRACT.md": "aa76b2840080c32877aa1ac7ac6897710ad47c5556c162b6df376270b86d2dfd",
+    "lib/spawn/labels.json": "63aef6ff28f6c2a1882756b51291f1df368b0e053508dc2a06ce0e562e4ab5ac",
+    "lib/spawn/pretrust.py": "58915562fe9654ded9a77b3711402861747894753ab7468c688172d5006be52e",
+    "lib/spawn/spawn.sh": "0cfea8f675418ccaf14af3c8c7119e79b8a090f1f25587d967ade38a7c715782",
     "scripts/desktop-sync": "c6e339c6ef88893f443d83d579aeadfdabc75659411722c0e5b6072769c78df3",
     "scripts/desktop-sync.py": "685c3ac38f2505e6b552636e1a24e58773b650708097c945816835da26371fe1",
     "scripts/sync_code_desktop.py": "a848b1ab4bd9a1c5fe0916523b86dc9cd9d7460636d08c5d640646640da13972",
@@ -113,6 +117,18 @@
         "code": true
       },
       "notes": "vendored lib/door kit (run-to-completion, sha-stamped in door-kit.json), copied verbatim; the door's floor check needs it at the portable root"
+    },
+    {
+      "path": "lib/spawn/",
+      "kind": "package",
+      "adaptation_class": "mechanical",
+      "evidence_level": "source-inspected",
+      "surfaces": {
+        "chat": false,
+        "cowork": false,
+        "code": true
+      },
+      "notes": "vendored lib/spawn kit (run-to-completion, door-kit, K9b plan 2026-12-12-native-surface-spawning), copied verbatim; core/windowdriver.py opens its darwin window through it, so it must sit next to core/ in the package; never edited here, re-vendored and pinned by the pre-flight gate"
     },
     {
       "path": "scripts/desktop-sync",

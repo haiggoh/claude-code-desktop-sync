@@ -6,6 +6,7 @@
   "changelog": "CHANGELOG.md",
   "refresh_plugin": "claude-code-desktop-sync",
   "test_cmd": "python3 tests/test_sync.py && python3 -m unittest discover -s tests/overhaul -p 'test_*.py' && python3 tests/test_doors.py",
+  "_comment_door_kit": "lib/door (hook wrapper) and lib/spawn (K9b, plan 2026-12-12-native-surface-spawning: core/windowdriver.py opens its darwin window through it) are vendored from run-to-completion (door-kit) and never edited here. The gate STEP lives in .rtc/pre-flight.sh (this file is data only): it runs door-kit check --kit door|spawn --against \"$RTC_ROOT\" . — exit 1 hand-edited/missing, 3 stale, 4 rtc source unavailable; all FAIL the release. RTC_ROOT comes from the env or is self-discovered as the run-to-completion checkout next to this repo's canonical checkout.",
   "python_floor": "3.9",
   "python_floor_test_cmd": "python3 tests/test_doors.py",
   "shell_floor": "3.2",

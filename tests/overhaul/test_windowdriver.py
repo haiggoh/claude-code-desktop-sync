@@ -8,11 +8,15 @@ no auto-relaunch on uncertain acceptance, hostile path quoting.
 Run: python3 -m unittest discover -s tests/overhaul -p 'test_*.py'
 """
 
+import json
+import os
+import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
@@ -20,14 +24,15 @@ from core import windowdriver as wd
 
 
 class QuotingTests(unittest.TestCase):
-    def test_applescript_encoding_layers(self):
-        hostile = 'a"b\\c$d`e\nf g\t'
-        enc = wd.applescript_quote(hostile)
-        # after Python-level escaping, the string must contain no raw " or \ or newline
-        self.assertNotIn('"', enc.replace('\\"', ""))
-        self.assertNotIn("\n", enc)
-        self.assertIn('\\"', enc)
-        self.assertIn("\\\\", enc)
+    def test_driver_routes_through_the_vendored_kit(self):
+        # K9b: the AppleScript layer moved INTO the kit (it shell-quotes each argv word
+        # itself), so the darwin driver must no longer hand-roll osascript.
+        import inspect
+        src = inspect.getsource(wd._terminal_app_driver)
+        self.assertNotIn("osascript", src, "no hand-rolled osascript in the darwin driver")
+        self.assertIn("spawn", src)
+        self.assertTrue(wd._spawn_kit_path().is_file(),
+                        "lib/spawn/spawn.sh vendored next to the repo")
 
     def test_shell_argv_is_a_list_never_joined(self):
         argv = ["/bin/echo", "a; rm -rf ~", 'x"y']
@@ -125,6 +130,171 @@ class DriverTests(unittest.TestCase):
                       wait_seconds=0.1)
             self.assertEqual(seen[0][0], str(target), "path passed as ONE argv element")
             self.assertEqual(seen[0][1], "arg; with $dollar")
+
+
+class SpawnKitDriverTests(unittest.TestCase):
+    """K9b: on darwin the bundled launcher opens through the vendored spawn kit
+    (lib/spawn/spawn.sh, plan 2026-12-12-native-surface-spawning). Every case fences
+    the kit with SYNC_SPAWN_SINK (the driver exports it as SPAWN_SINK) and puts a fake
+    of EVERY driver the kit can reach first on PATH, so no real window/tab/draft opens
+    and no real osascript/open/hc/launchctl runs. The caller's own surface is an INPUT
+    of the auto path, so the plain case scrubs CLAUDE_CODE_ENTRYPOINT / HC_TERMINAL_ID /
+    TERM_PROGRAM. The win32 and none drivers are NOT rewired (asserted below)."""
+
+    REPO = Path(__file__).resolve().parent.parent.parent
+
+    def _fence(self, root):
+        drivers = root / "drivers"
+        drivers.mkdir(exist_ok=True)
+        log = root / "driver-calls.log"
+        for name in ("osascript", "open", "hc"):
+            p = drivers / name
+            p.write_text('#!/bin/sh\necho "' + name + ' $*" >> "' + str(log) + '"\nexit 0\n')
+            p.chmod(0o755)
+        lc = drivers / "launchctl"
+        lc.write_text('#!/bin/sh\necho Aqua\n')   # a GUI login session, deterministically
+        lc.chmod(0o755)
+        hc = root / "hc"   # a Herdr CLI that confirms the terminal id as live
+        hc.write_text('#!/bin/sh\n'
+                      'if [ "$1" = "get" ]; then\n'
+                      "  printf '%s\\n' '{\"state\":\"live\",\"labels\":{\"herdr.space\":\"spDS1\"}}'\n"
+                      '  exit 0\n'
+                      'fi\nexit 0\n')
+        hc.chmod(0o755)
+        sink = root / "sink.jsonl"
+        cfg = root / "cfg"          # pretrust is fenced here
+        cfg.mkdir(exist_ok=True)
+        return drivers, log, hc, sink, cfg
+
+    def _drive(self, root, argv, cwd, herdr=False):
+        drivers, log, hc, sink, cfg = self._fence(root)
+        updates = {
+            "PATH": os.pathsep.join([str(drivers), os.environ.get("PATH", "")]),
+            "SYNC_SPAWN_SINK": str(sink),
+            "CLAUDE_CONFIG_DIR": str(cfg),
+            "SPAWN_NOTIFY": "0",
+        }
+        scrub = ["CLAUDE_CODE_ENTRYPOINT", "TERM_PROGRAM"]
+        if herdr:
+            updates["HC_TERMINAL_ID"] = "t1"
+            updates["SPAWN_HC_BIN"] = str(hc)
+        else:
+            scrub += ["HC_TERMINAL_ID", "SPAWN_HC_BIN"]
+        with mock.patch.dict(os.environ, updates, clear=False):
+            for k in scrub:
+                os.environ.pop(k, None)
+            rc = wd._terminal_app_driver([str(a) for a in argv], str(cwd), str(root), "launch-test")
+        return rc, sink, log
+
+    def _sink_records(self, sink):
+        if not sink.exists():
+            return []
+        return [json.loads(ln) for ln in sink.read_text(encoding="utf-8").splitlines() if ln.strip()]
+
+    def _no_real_driver_ran(self, log):
+        return not (log.exists() and log.read_text(encoding="utf-8").strip())
+
+    def test_stub_herdr_env_opens_one_herdr_sink_line_cwd_round_trips(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()   # /var -> /private/var realpath already applied
+            spaces = root / "real dir with spaces"
+            spaces.mkdir()
+            alias = root / "aliased"
+            alias.symlink_to(spaces)
+            rc, sink, log = self._drive(root, ["/bin/echo", "hi"], alias, herdr=True)
+            self.assertEqual(rc, 0, "the kit spawned (sink-fenced)")
+            recs = self._sink_records(sink)
+            self.assertEqual(len(recs), 1, "exactly one spawn-kit sink record")
+            self.assertEqual(recs[0]["surface"], "herdr", "stub-Herdr env -> one herdr sink line")
+            self.assertEqual(recs[0]["cwd"], str(spaces),
+                             "physical cwd, spaces kept, not the symlink spelling")
+            self.assertEqual(recs[0]["argv"], ["/bin/echo", "hi"])
+            self.assertIn("herdr.space", recs[0]["command"])
+            self.assertTrue(self._no_real_driver_ran(log), "no real osascript/open/hc was called")
+
+    def test_plain_env_opens_one_terminal_sink_line(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            rc, sink, log = self._drive(root, ["/bin/echo", "hi"], root, herdr=False)
+            self.assertEqual(rc, 0)
+            recs = self._sink_records(sink)
+            self.assertEqual(len(recs), 1)
+            self.assertEqual(recs[0]["surface"], "terminal", "plain env -> one terminal sink line")
+            self.assertIn("tell application", recs[0]["command"])
+            self.assertEqual(recs[0]["argv"], ["/bin/echo", "hi"])
+            self.assertTrue(self._no_real_driver_ran(log))
+
+    def test_win32_driver_unchanged_still_cmd_argv_list_no_kit(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            drivers, log, hc, sink, cfg = self._fence(root)
+            cmdbin = root / "cmdbin"
+            cmdbin.mkdir()
+            clog = root / "cmd-calls.log"
+            c = cmdbin / "cmd"
+            c.write_text('#!/bin/sh\necho "$*" >> "' + str(clog) + '"\nexit 0\n')
+            c.chmod(0o755)
+            updates = {"PATH": os.pathsep.join([str(cmdbin), str(drivers), os.environ.get("PATH", "")]),
+                       "SYNC_SPAWN_SINK": str(sink)}
+            with mock.patch.dict(os.environ, updates, clear=False):
+                rc = wd._windows_driver(["/bin/echo", "hi"], str(root), str(root), "launch-test")
+            self.assertEqual(rc, 0)
+            self.assertEqual(clog.read_text(encoding="utf-8").strip(), "/c /bin/echo hi",
+                             "win32 driver still runs cmd /c with the argv LIST")
+            self.assertFalse(sink.exists(), "the win32 driver never touches the spawn kit")
+
+    def test_none_driver_unchanged_never_reaches_the_kit(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            drivers, log, hc, sink, cfg = self._fence(root)
+            updates = {"PATH": os.pathsep.join([str(drivers), os.environ.get("PATH", "")]),
+                       "SYNC_SPAWN_SINK": str(sink)}
+            with mock.patch.dict(os.environ, updates, clear=False):
+                for k in ("CLAUDE_CODE_ENTRYPOINT", "HC_TERMINAL_ID", "TERM_PROGRAM", "SPAWN_HC_BIN"):
+                    os.environ.pop(k, None)
+                r = wd.launch(["/bin/echo", "hi"], cwd=str(root), platform="linux",
+                              wait_seconds=0.1, poll_interval=0.05, receipt_parent=str(root))
+            self.assertEqual(r.state, "request-error", "the none driver makes no launch")
+            self.assertFalse(sink.exists(), "the none driver never reaches the kit")
+
+    def test_kit_failure_is_surfaced_not_swallowed(self):
+        """A FAILED kit outcome must reach the caller as a non-zero code (launch maps
+        it to request-error) — a swallowed code makes a window that never opened
+        look like an accepted request."""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            drivers, log, hc, sink, cfg = self._fence(root)
+            updates = {
+                "PATH": os.pathsep.join([str(drivers), os.environ.get("PATH", "")]),
+                "SYNC_SPAWN_SINK": str(sink),
+                "CLAUDE_CONFIG_DIR": str(cfg),
+                "SPAWN_NOTIFY": "0",
+            }
+            scrub = ["CLAUDE_CODE_ENTRYPOINT", "HC_TERMINAL_ID", "TERM_PROGRAM", "SPAWN_HC_BIN"]
+            with mock.patch.dict(os.environ, updates, clear=False):
+                for k in scrub:
+                    os.environ.pop(k, None)
+                rc = wd._terminal_app_driver(["/bin/echo", "hi"], str(root / "no-such-dir"),
+                                             str(root), "launch-test")
+            self.assertNotEqual(rc, 0, "the kit's FAILED cwd-missing exit reaches the caller")
+            self.assertEqual(self._sink_records(sink), [], "nothing opened, so no sink record")
+
+    def test_ship_gate_wires_the_spawn_kit_and_fails_without_rtc_source(self):
+        gate = self.REPO / ".rtc" / "pre-flight.sh"
+        self.assertTrue(gate.is_file(), ".rtc/pre-flight.sh exists")
+        text = gate.read_text(encoding="utf-8")
+        self.assertIn("door-kit check", text)
+        self.assertIn("--against", text)
+        self.assertIn("door spawn", text, "the gate loops over BOTH vendored kits")
+        self.assertIn("RTC_ROOT", text)
+        ship = json.loads((self.REPO / "rtc-ship.json").read_text(encoding="utf-8"))
+        self.assertTrue(any("door-kit" in str(v) for k, v in ship.items() if k.startswith("_comment")),
+                        "rtc-ship.json documents the door-kit gate")
+        env = dict(os.environ)
+        env["RTC_ROOT"] = "/no/such/rtc-k9b"
+        r = subprocess.run(["bash", str(gate)], cwd=str(self.REPO), env=env,
+                           capture_output=True, encoding="utf-8", errors="replace", timeout=60)
+        self.assertNotEqual(r.returncode, 0, "a missing rtc source FAILS the gate (never skips)")
 
 
 if __name__ == "__main__":
