@@ -158,9 +158,10 @@ def _terminal_app_driver(argv, cwd, receipt_dir, launch_id):
     r = subprocess.run(cmd, env=env, capture_output=True,
                        encoding="utf-8", errors="replace")
     if r.returncode != 0 and r.stdout:
-        # the kit prints its FAILED <reason> line on stdout — forward it so a failed
-        # launch is never silent (the caller only sees the exit code otherwise)
-        sys.stderr.write(r.stdout if r.stdout.endswith("\n") else r.stdout + "\n")
+        # the kit prints its FAILED <reason> line on stdout — forward ONLY that first line so
+        # a failed launch is never silent and never multi-line noise (ONE-reason surface)
+        first = r.stdout.splitlines()[0] if r.stdout.splitlines() else ""
+        sys.stderr.write(first + "\n")
     return r.returncode
 
 
@@ -174,22 +175,35 @@ def _linux_driver(argv, cwd, receipt_dir, launch_id):
         sys.stderr.write("windowdriver: window launch on Linux needs a GUI session "
                          "(set DISPLAY or WAYLAND_DISPLAY)\n")
         return 1
-    emu = None
-    for cand in LINUX_TERMINAL_EMULATORS:
-        found = _which(cand)
-        if found:
-            emu = found
-            break
-    if emu is None:
-        sys.stderr.write("windowdriver: window launch on Linux needs a terminal emulator "
-                         "(one of: %s); on macOS this uses osascript\n"
-                         % ", ".join(LINUX_TERMINAL_EMULATORS))
-        return 1
     inner = "cd " + shlex.quote(str(cwd)) + " && " + " ".join(shlex.quote(a) for a in argv)
-    r = subprocess.run([emu, "-e", "sh", "-c", inner], cwd=cwd, capture_output=True)
-    if r.returncode != 0:
-        sys.stderr.write("windowdriver: terminal emulator %s exited %d\n" % (emu, r.returncode))
-    return r.returncode
+    # never inherit the parent session's identity (same set as the darwin kit path — M2 QC):
+    env = {k: v for k, v in os.environ.items() if k not in SESSION_IDENTITY_VARS}
+    # per-emulator exec-arg style (gnome-terminal >= 3.8 dropped `-e` for `--`), and an
+    # emulator that fails at exec must fall through to the next candidate, not dead-end
+    emu = None
+    last_err = None
+    for cand in LINUX_TERMINAL_EMULATORS:
+        emu = _which(cand)
+        if not emu:
+            continue
+        sep = "--" if cand == "gnome-terminal" else "-e"
+        try:
+            r = subprocess.run([emu, sep, "sh", "-c", inner], cwd=cwd, env=env,
+                               capture_output=True)
+        except OSError as e:
+            last_err = e
+            continue
+        if r.returncode == 0:
+            return 0
+        last_err = r.returncode
+    if last_err is not None and emu is not None:
+        sys.stderr.write("windowdriver: terminal emulator launch failed (last: %s exited %s)\n"
+                         % (emu, last_err))
+        return 1
+    sys.stderr.write("windowdriver: window launch on Linux needs a terminal emulator "
+                     "(one of: %s); on macOS this uses osascript\n"
+                     % ", ".join(LINUX_TERMINAL_EMULATORS))
+    return 1
 
 
 def _windows_driver(argv, cwd, receipt_dir, launch_id):

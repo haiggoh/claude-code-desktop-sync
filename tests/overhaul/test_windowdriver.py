@@ -24,6 +24,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 from core import windowdriver as wd
 
+# 2.2.2: the vendored spawn kit (lib/spawn/spawn.sh) and door-kit are POSIX sh scripts —
+# Windows cannot exec them (OSError WinError 193), which failed every kit-path test on the
+# windows-smoke job (17 errors 2026-12-14). The win32 driver bypasses the kit BY DESIGN
+# (its own test stays), so these kit-path tests are POSIX-only and skip on Windows rather
+# than failing CI without a code defect.
+POSIX_ONLY = unittest.skipIf(sys.platform == "win32",
+                             "POSIX sh kits cannot exec on Windows (WinError 193)")
+
 
 class QuotingTests(unittest.TestCase):
     def test_driver_routes_through_the_vendored_kit(self):
@@ -199,6 +207,7 @@ class SpawnKitDriverTests(unittest.TestCase):
     def _no_real_driver_ran(self, log):
         return not (log.exists() and log.read_text(encoding="utf-8").strip())
 
+    @POSIX_ONLY
     def test_stub_herdr_env_opens_one_herdr_sink_line_cwd_round_trips(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d).resolve()   # /var -> /private/var realpath already applied
@@ -217,6 +226,7 @@ class SpawnKitDriverTests(unittest.TestCase):
             self.assertIn("herdr.space", recs[0]["command"])
             self.assertTrue(self._no_real_driver_ran(log), "no real osascript/open/hc was called")
 
+    @POSIX_ONLY
     def test_plain_env_opens_one_terminal_sink_line(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d).resolve()
@@ -345,6 +355,7 @@ class SpawnKitDriverTests(unittest.TestCase):
             self.assertIn("DISPLAY", buf.getvalue())
             run_mock.assert_not_called()
 
+    @POSIX_ONLY
     def test_kit_failure_is_surfaced_not_swallowed(self):
         """A FAILED kit outcome must reach the caller as a non-zero code (launch maps
         it to request-error) — a swallowed code makes a window that never opened
@@ -367,6 +378,7 @@ class SpawnKitDriverTests(unittest.TestCase):
             self.assertNotEqual(rc, 0, "the kit's FAILED cwd-missing exit reaches the caller")
             self.assertEqual(self._sink_records(sink), [], "nothing opened, so no sink record")
 
+    @POSIX_ONLY
     def test_ship_gate_wires_the_spawn_kit_and_fails_without_rtc_source(self):
         gate = self.REPO / ".rtc" / "pre-flight.sh"
         self.assertTrue(gate.is_file(), ".rtc/pre-flight.sh exists")
@@ -384,6 +396,7 @@ class SpawnKitDriverTests(unittest.TestCase):
                            capture_output=True, encoding="utf-8", errors="replace", timeout=60)
         self.assertNotEqual(r.returncode, 0, "a missing rtc source FAILS the gate (never skips)")
 
+    @POSIX_ONLY
     def test_ship_gate_propagates_a_failing_door_kit_rc(self):
         """Review 2026-12-14 (K9b, driver): `if ! cmd; then _rc=$?` captures 0 because !
         inverts the status — a hand-edited/stale kit must fail the release with the
@@ -402,6 +415,7 @@ class SpawnKitDriverTests(unittest.TestCase):
             self.assertEqual(r.returncode, 3,
                              f"the gate must exit with door-kit's rc 3, got {r.returncode}: {r.stderr}")
 
+    @POSIX_ONLY
     def test_kit_present_but_not_executable_returns_127_not_a_traceback(self):
         """Review 2026-12-14 (K9b, driver): a kit shipped without +x (bad archive
         extraction) must report 127 like the missing-kit path, not raise PermissionError."""
@@ -413,6 +427,7 @@ class SpawnKitDriverTests(unittest.TestCase):
                 rc = wd._terminal_app_driver(["/bin/echo", "hi"], d, d, "launch-test")
             self.assertEqual(rc, 127)
 
+    @POSIX_ONLY
     def test_hostile_argv_words_round_trip_through_the_kit(self):
         """Review 2026-12-14 (K9b, driver): quoting moved into the checksum-gated kit —
         prove hostile argv words arrive in the sink record as the exact same argv list,
@@ -429,6 +444,7 @@ class SpawnKitDriverTests(unittest.TestCase):
             self.assertTrue(self._no_real_driver_ran(log))
 
 
+    @POSIX_ONLY
     def test_kit_child_env_is_scrubbed_of_the_parent_session_identity(self):
         """M2 QC 2026-12-14 (HIGH): the darwin driver must not hand the parent session's
         identity vars to the kit child — every other opener in the plan scrubs them."""
@@ -453,6 +469,29 @@ class SpawnKitDriverTests(unittest.TestCase):
             env_text = envlog.read_text(encoding="utf-8") if envlog.exists() else ""
             for k in ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_ENV_FILE"):
                 self.assertNotIn(k + "=", env_text, f"{k} leaked to the kit child env")
+
+    def test_linux_driver_scrubs_parent_session_identity_from_child_env(self):
+        """Task 8 pilot review (2026-12-14): the LINUX emulator child must get the same
+        SESSION_IDENTITY_VARS scrub as the darwin kit path — a window opened from a live
+        session must not inherit CLAUDECODE/CLAUDE_CODE_SESSION_ID/etc."""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            emu = root / "xterm"  # must be a LINUX_TERMINAL_EMULATORS name to be found by _which
+            emu.write_text('#!/bin/sh\nenv > "' + str(root / "emu-env.log") + '"\nexit 0\n')
+            emu.chmod(0o755)
+            updates = {"PATH": os.pathsep.join([str(root), os.environ.get("PATH", "")]),
+                       "DISPLAY": ":0",
+                       "CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "parent",
+                       "CLAUDE_CODE_ENTRYPOINT": "cli", "CLAUDE_ENV_FILE": "/tmp/x",
+                       "CLAUDE_CODE_MESSAGING_TOKEN": "secret-token"}
+            with mock.patch.dict(os.environ, updates, clear=False):
+                rc = wd._linux_driver(["/bin/echo", "hi"], str(root), str(root), "launch-test")
+            self.assertEqual(rc, 0)
+            env_text = (root / "emu-env.log").read_text(encoding="utf-8")
+            for k in ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_ENTRYPOINT",
+                      "CLAUDE_ENV_FILE", "CLAUDE_CODE_MESSAGING_TOKEN"):
+                self.assertNotIn(k + "=", env_text, f"{k} leaked to the linux emulator child env")
+            self.assertIn("DISPLAY=", env_text, "non-identity env must pass through")
 
 
 if __name__ == "__main__":

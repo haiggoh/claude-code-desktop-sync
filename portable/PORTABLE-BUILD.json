@@ -1,7 +1,7 @@
 {
   "schema": "haiggoh-portable-build/1",
   "source_repo": "https://github.com/haiggoh/claude-code-desktop-sync",
-  "source_commit": "0483b1a3ae236c09d07e0d09f38e6c632996e8ab",
+  "source_commit": "a99418a490c4bc8ee39309a80f93ebdc9b8a159f",
   "builder": "scripts/build-portable.py",
   "builder_version": "1.4.0",
   "transform_version": "2",
@@ -26,7 +26,7 @@
     "core/planner.py": "cb8504e9aa8d537ff1457cf6a70db0ab7837ecf0da1d6aea8bc9bca2a5d61637",
     "core/records.py": "84471ae43b1d203ef7b0fc61f55ca08b8934b71983c961d274f5a1db834c3c4b",
     "core/state.py": "bd86f8ed8d5afc0b824ce8fcd06b26d7b92c03a22f783093b3d750e3d109c686",
-    "core/windowdriver.py": "8273c92be9dfdd15ef026d1171cd93e406a9f9a7e5ac909748d3e7d2b1255a47",
+    "core/windowdriver.py": "84dc2ea2ae8d1b84698abf152ec7a172baeb2512d4ce56b705323efaf0c84399",
     "docs/SYNC-REFERENCE.md": "e08f22cbe0f6916d6693b74768e83d3ad8f42b3435157014f1083249b921b562",
     "hooks/hooks.json": "61f654092461d55d271f20d58fb76ab19d34084d2bd397cf9aa9d5df1c43c266",
     "lib/door/door-kit.json": "6b4292ca0e00d232151b7551611f31d871e3f494e3d173cab4e7af0072414099",
