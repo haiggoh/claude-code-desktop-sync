@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.1 — M2 QC fix: identity scrub in the kit driver
+
+- (release notes go here)
+
 ## 2.2.0 — native-surface spawning via the vendored spawn kit (K9b desktop-sync)
 
 ### Added — the darwin window opens on the caller's own surface

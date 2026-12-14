@@ -1,13 +1,13 @@
 {
   "schema": "haiggoh-portable-build/1",
   "source_repo": "https://github.com/haiggoh/claude-code-desktop-sync",
-  "source_commit": "df24f6c6fc8455a7ea9694247eac7d5b2c6f204d",
+  "source_commit": "3a99b45cc8e2117189188bde678f2f7939fdfcae",
   "builder": "scripts/build-portable.py",
   "builder_version": "1.4.0",
   "transform_version": "2",
   "files": {
-    ".claude-plugin/plugin.json": "e6c6ae93d2440906a38234f21ad5591c452c5549dae1bf8cd274a92f5b988b8e",
-    "CHANGELOG.md": "986b2b6218b95c6d770ad306b0f0c1570dbec7e012898b60d5a9dd60703ff4df",
+    ".claude-plugin/plugin.json": "bc84c91283725f4fd2894a9bd1ddfcb2d1456a49005348292cdf6dc9a97f7c36",
+    "CHANGELOG.md": "6bb2121c5fad837e387d9875dc3366daf85d377fc63a93f316a8b3da1040c7df",
     "LICENSE": "9e0a2ce0a04bf4026e3adb0ac631dd1b46024a397da4e8eab287e77eda935a15",
     "README.md": "d89cf8b760f5f79e42ea683124ce83906281e85cfc27e11419f1e1235c7f1a7c",
     "core/__init__.py": "7c534a922e92818bb286835092df01468fa72e3a6c40b0ecdbb200d2a002a818",
