@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.2.1 — M2 QC fix: identity scrub in the kit driver
+
+### Fixed — the darwin kit driver scrubbed nothing (M2 cross-repo QC, 2026-12-14)
+
+- `core/windowdriver.py::_terminal_app_driver` passed the full `os.environ` to the vendored
+  spawn kit, so a window opened from a running Claude Code session inherited the parent's
+  identity vars (`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, ...) — every other opener in the
+  plan scrubs them. The driver now scrubs the plan-wide 11-var `SESSION_IDENTITY_VARS`
+  before invoking the kit. Behavioral test (fake kit child env dump) proves the vars no
+  longer reach the child: red before, green after.
+
 ## 2.2.0 — native-surface spawning via the vendored spawn kit (K9b desktop-sync)
 
 ### Added — the darwin window opens on the caller's own surface
