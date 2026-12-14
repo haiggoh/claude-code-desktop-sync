@@ -1,54 +1,37 @@
 # Changelog
 
-## 2.2.2 — Linux port (Task 8 pilot): platform branches for the macOS-only calls
+## 2.2.3 — 2026-12-14 — Task 8 pilot: Linux port of the macOS-only window-driver calls
 
-### Added — Linux branches for every macOS-only call
+### Added
+- **`core/windowdriver.py` Linux driver** (`uname -s` branch): after a GUI-session check
+  (`DISPLAY`/`WAYLAND_DISPLAY`), launches through the first terminal emulator on PATH
+  (`x-terminal-emulator`, `xterm`, `gnome-terminal`, `konsole`, `alacritty`; gnome-terminal
+  uses `--`, the rest `-e`), argv kept a list and shlex-quoted into one `sh -c`; a failed
+  emulator falls through to the next candidate; no GUI and no emulator → ONE stderr reason,
+  exit 1 (was a silent request-error). The vendored macOS-only spawn kit is never invoked on
+  Linux (pinned by stub-fenced tests and a VM positive control).
 
-- `core/windowdriver.py`: the darwin driver is no longer the only launcher.
-  `select_driver` gains a `linux` platform branch and a new `_linux_driver`: with
-  `DISPLAY`/`WAYLAND_DISPLAY` set it runs the first terminal emulator on PATH
-  (`x-terminal-emulator`, `xterm`, `gnome-terminal`, `konsole`, `alacritty`, all
-  taking `-e sh -c <cmd>`) with argv kept a LIST (shlex-quoted into the single
-  `sh -c` string); with no GUI session or no emulator it prints ONE reason on
-  stderr naming the missing piece and exits 1 — never a silent no-op. The launcher
-  probe in `launch()` is now per platform (`osascript` on darwin, the emulator
-  check happens inside the linux driver), and a platform with no driver at all
-  gets ONE reason instead of the previous empty `request-error`. The kit's own
-  `FAILED <reason>` line is forwarded to stderr when the vendored kit exits
-  non-zero, so a failed darwin launch is no longer silent either.
-- The vendored spawn kit (`lib/spawn/spawn.sh` — osascript / `open` / `launchctl`)
-  is darwin-only by construction and is NOT edited (door-kit gate: hand-edits fail
-  the release). Tests pin that the linux branch never reaches it: on Linux a fenced
-  stub of every driver (`osascript`, `open`, `hc`, `launchctl`) stays uncalled, and
-  a VM positive control with stub `xterm` + `osascript` on PATH runs the emulator
-  and never touches osascript.
+### Fixed
+- **The Linux emulator child no longer inherits the parent session's identity**
+  (`SESSION_IDENTITY_VARS` scrubbed, same set as the darwin kit path — M2 QC rule), pinned by
+  `test_linux_driver_scrubs_parent_session_identity_from_child_env`.
+- **The darwin kit path forwards only the first FAILED reason line** on failure (ONE-reason
+  surface; was the kit's whole stdout).
+- Tests: per-platform config seeding, visible non-Darwin skips for the xcrun-shim
+  simulations, a gitless probe for the git-less floor VM. Windows CI guards from 2.2.2 kept.
 
-### Fixed — three suite defects the Linux port surfaced
+### Verification
+- Suites pass on macOS (135 tests OK) and on the Debian 12 `floor` VM (all but the 3
+  documented git/dist-artifact tests); Task 7 floors re-proven (`--test-only` EXIT:0, both
+  floor phases); README `## Requirements and floor` has the Linux column.
 
-- `tests/test_doors.py`: the seeded Desktop config path is now per platform
-  (`~/Library/Application Support/Claude` on Darwin, `$HOME/.config/Claude`
-  elsewhere, with `XDG_CONFIG_HOME`/`CLAUDE_DESKTOP_CONFIG` dropped from the test
-  env so the engine's resolution is unambiguous) — on Linux the macOS path made
-  the happy-path door check fail with an empty sync. The no-CLT reason-path
-  checks (an xcrun-shim simulation that has no Linux equivalent — on Linux
-  `/usr/bin/python3` is a real python) skip visibly on non-Darwin like their
-  siblings.
-- `tests/overhaul/test_portable.py`: the `dist/` gitignore probe (an unguarded
-  `git` call) now asserts the `.gitignore` rule textually when git is not on
-  PATH (the Debian 12 floor VM has no git and no admin route to install it).
+## 2.2.2 — 2026-12-14 — windows smoke CI: skip POSIX-kit tests on win32, mock the cmd seam
 
-### Verification (Task 8 receipts)
+### Fixed
+- **The windows-latest smoke job no longer fails.** Every failure on 2026-12-14 was a test exec'ing a POSIX `#!/bin/sh` script (the vendored spawn kit, door-kit, `bin/desktop-sync` door wrapper, `bash .rtc/pre-flight.sh`) — Windows cannot exec those (`OSError WinError 193`), 17 errors + 2 fails, pre-existing since before 2.1.1 (runs at 91c58f1 and 93df0293 fail identically). The kit-path tests in `tests/overhaul/test_windowdriver.py` and the CLI-spawning classes in `test_cli_menu.py` are now `POSIX_ONLY` (skipIf win32) — the win32 driver bypasses the kit by design and keeps its own test, which on win32 records the argv at the `subprocess.run` seam instead of a PATH fence (CreateProcess appends only `.exe`, so `cmd` cannot be fenced from PATH). Static cross-check: all 19 CI-failing tests are guarded or seam-fixed; mac suite unchanged (132 OK).
 
-- macOS: `python3 tests/test_sync.py` EXIT:0, overhaul 135 tests OK EXIT:0,
-  `python3 tests/test_doors.py` EXIT:0, `sh tests/test_doors.sh` 9/9 probes
-  WORKS/REASON at the base and CLT floors (Task 7 floors unchanged).
-- Linux (Debian 12 VM, python3 3.11.2, git absent): the same three suite commands
-  all EXIT:0 (135 tests, 7 door passes + 4 visible macOS-only skips).
-- RED first: the new tests fail on the old code (failures=2, errors=3 — silent
-  request-error and no `_linux_driver`), the VM baseline suite was
-  `FAILED (errors=1, skipped=2)`, the planted macOS-only call (`osascript -e …`)
-  exits 127 on the VM, and three mutations of the branch (linux → `none`, silent
-  GUI reason, osascript-on-linux) each turned the suite red.
+### Tests
+- `tests/test_sync.py`, overhaul discover (132 tests OK), `test_doors.py`, `test_doors.sh` all green locally; the windows job's verdict comes from the CI matrix on this push.
 
 ## 2.2.1 — M2 QC fix: identity scrub in the kit driver
 

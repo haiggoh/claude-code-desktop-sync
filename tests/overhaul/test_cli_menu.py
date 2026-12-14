@@ -21,15 +21,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 import harness
 from core import menu as menu_mod
 
-# POSIX-only CLI-spawning tests skip on Windows (WinError 193 on the POSIX sh door) —
-# 2026-12-14 windows-smoke incident; menu-spec validation stays platform-free.
+# 2.2.2: bin/desktop-sync is the sh door wrapper (lib/door kit) — POSIX sh, so Windows
+# cannot exec it (OSError WinError 193), which failed every CLI-spawning test on the
+# windows-smoke job (2026-12-14). Menu-spec validation stays platform-free and runs
+# everywhere; the three CLI-spawning classes are POSIX-only.
 POSIX_ONLY = unittest.skipIf(sys.platform == "win32",
                              "bin/desktop-sync is a POSIX sh door — WinError 193 on Windows")
-
-# POSIX-only kit-path tests skip on Windows (WinError 193 on POSIX sh kits) — see
-# test_windowdriver.py for the full 2.2.2 note.
-POSIX_ONLY = unittest.skipIf(sys.platform == "win32",
-                             "POSIX sh kits cannot exec on Windows (WinError 193)")
 
 REPO = Path(__file__).resolve().parent.parent.parent
 ENTRY = REPO / "bin" / "desktop-sync"
