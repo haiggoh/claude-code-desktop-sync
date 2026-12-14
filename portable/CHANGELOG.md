@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.2 — windows smoke CI: skip POSIX-kit tests on win32, mock the cmd seam
+
+- (release notes go here)
+
 ## 2.2.1 — M2 QC fix: identity scrub in the kit driver
 
 ### Fixed — the darwin kit driver scrubbed nothing (M2 cross-repo QC, 2026-12-14)

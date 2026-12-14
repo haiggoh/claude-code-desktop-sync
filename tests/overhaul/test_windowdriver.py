@@ -22,6 +22,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 from core import windowdriver as wd
 
+# 2.2.2: the vendored spawn kit (lib/spawn/spawn.sh) and door-kit are POSIX sh scripts —
+# Windows cannot exec them (OSError WinError 193), which failed every kit-path test on the
+# windows-smoke job (17 errors 2026-12-14). The win32 driver bypasses the kit BY DESIGN
+# (its own test stays), so these kit-path tests are POSIX-only and skip on Windows rather
+# than failing CI without a code defect.
+POSIX_ONLY = unittest.skipIf(sys.platform == "win32",
+                             "POSIX sh kits cannot exec on Windows (WinError 193)")
+
 
 class QuotingTests(unittest.TestCase):
     def test_driver_routes_through_the_vendored_kit(self):
@@ -194,6 +202,7 @@ class SpawnKitDriverTests(unittest.TestCase):
     def _no_real_driver_ran(self, log):
         return not (log.exists() and log.read_text(encoding="utf-8").strip())
 
+    @POSIX_ONLY
     def test_stub_herdr_env_opens_one_herdr_sink_line_cwd_round_trips(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d).resolve()   # /var -> /private/var realpath already applied
@@ -212,6 +221,7 @@ class SpawnKitDriverTests(unittest.TestCase):
             self.assertIn("herdr.space", recs[0]["command"])
             self.assertTrue(self._no_real_driver_ran(log), "no real osascript/open/hc was called")
 
+    @POSIX_ONLY
     def test_plain_env_opens_one_terminal_sink_line(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d).resolve()
@@ -228,6 +238,27 @@ class SpawnKitDriverTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d).resolve()
             drivers, log, hc, sink, cfg = self._fence(root)
+            if sys.platform == "win32":
+                # 2.2.2: CreateProcess appends only .exe, so a PATH fence can never
+                # intercept "cmd" on Windows (the extensionless sh fake 193s) — record
+                # the argv at the subprocess seam instead and assert the same contract.
+                calls = []
+
+                class _R:
+                    returncode = 0
+
+                def _fake_run(cmd, **kw):
+                    calls.append(list(cmd))
+                    return _R()
+
+                with mock.patch.object(wd.subprocess, "run", _fake_run):
+                    rc = wd._windows_driver(["/bin/echo", "hi"], str(root), str(root), "launch-test")
+                self.assertEqual(rc, 0)
+                self.assertEqual(calls[0][:2], ["cmd", "/c"],
+                                 "win32 driver still runs cmd /c with the argv LIST")
+                self.assertEqual(calls[0][2:], ["/bin/echo", "hi"])
+                self.assertFalse(sink.exists(), "the win32 driver never touches the spawn kit")
+                return
             cmdbin = root / "cmdbin"
             cmdbin.mkdir()
             clog = root / "cmd-calls.log"
@@ -243,6 +274,7 @@ class SpawnKitDriverTests(unittest.TestCase):
                              "win32 driver still runs cmd /c with the argv LIST")
             self.assertFalse(sink.exists(), "the win32 driver never touches the spawn kit")
 
+    @POSIX_ONLY
     def test_none_driver_unchanged_never_reaches_the_kit(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d).resolve()
@@ -257,6 +289,7 @@ class SpawnKitDriverTests(unittest.TestCase):
             self.assertEqual(r.state, "request-error", "the none driver makes no launch")
             self.assertFalse(sink.exists(), "the none driver never reaches the kit")
 
+    @POSIX_ONLY
     def test_kit_failure_is_surfaced_not_swallowed(self):
         """A FAILED kit outcome must reach the caller as a non-zero code (launch maps
         it to request-error) — a swallowed code makes a window that never opened
@@ -279,6 +312,7 @@ class SpawnKitDriverTests(unittest.TestCase):
             self.assertNotEqual(rc, 0, "the kit's FAILED cwd-missing exit reaches the caller")
             self.assertEqual(self._sink_records(sink), [], "nothing opened, so no sink record")
 
+    @POSIX_ONLY
     def test_ship_gate_wires_the_spawn_kit_and_fails_without_rtc_source(self):
         gate = self.REPO / ".rtc" / "pre-flight.sh"
         self.assertTrue(gate.is_file(), ".rtc/pre-flight.sh exists")
@@ -296,6 +330,7 @@ class SpawnKitDriverTests(unittest.TestCase):
                            capture_output=True, encoding="utf-8", errors="replace", timeout=60)
         self.assertNotEqual(r.returncode, 0, "a missing rtc source FAILS the gate (never skips)")
 
+    @POSIX_ONLY
     def test_ship_gate_propagates_a_failing_door_kit_rc(self):
         """Review 2026-12-14 (K9b, driver): `if ! cmd; then _rc=$?` captures 0 because !
         inverts the status — a hand-edited/stale kit must fail the release with the
@@ -314,6 +349,7 @@ class SpawnKitDriverTests(unittest.TestCase):
             self.assertEqual(r.returncode, 3,
                              f"the gate must exit with door-kit's rc 3, got {r.returncode}: {r.stderr}")
 
+    @POSIX_ONLY
     def test_kit_present_but_not_executable_returns_127_not_a_traceback(self):
         """Review 2026-12-14 (K9b, driver): a kit shipped without +x (bad archive
         extraction) must report 127 like the missing-kit path, not raise PermissionError."""
@@ -325,6 +361,7 @@ class SpawnKitDriverTests(unittest.TestCase):
                 rc = wd._terminal_app_driver(["/bin/echo", "hi"], d, d, "launch-test")
             self.assertEqual(rc, 127)
 
+    @POSIX_ONLY
     def test_hostile_argv_words_round_trip_through_the_kit(self):
         """Review 2026-12-14 (K9b, driver): quoting moved into the checksum-gated kit —
         prove hostile argv words arrive in the sink record as the exact same argv list,
@@ -341,6 +378,7 @@ class SpawnKitDriverTests(unittest.TestCase):
             self.assertTrue(self._no_real_driver_ran(log))
 
 
+    @POSIX_ONLY
     def test_kit_child_env_is_scrubbed_of_the_parent_session_identity(self):
         """M2 QC 2026-12-14 (HIGH): the darwin driver must not hand the parent session's
         identity vars to the kit child — every other opener in the plan scrubs them."""
