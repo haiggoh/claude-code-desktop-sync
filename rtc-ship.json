@@ -12,5 +12,10 @@
   "shell_floor": "3.2",
   "shell_floor_test_cmd": "sh tests/test_doors.sh",
   "_comment_floors": "Floors declared only after real runs (floor rollout Task 7, 2026-12-13): the door tests ran under python 3.9.25 (tests/test_doors.py via uv python 3.9 EXIT:0; engine+CLI+core py_compile clean) and under /bin/sh (bash 3.2) with 9 base+CLT probes EXIT:0; the gate's floor phase lines are the receipt quoted in the commit. The floor commands are the DOOR tests, not the whole suite.",
-  "require_default_branch_checkout": true
+  "require_default_branch_checkout": true,
+
+  "_comment_policy": "Ship policy set 2026-12-14 to the verified user grant (transcript 4e07a35f line 2542: \"Full ship, all four\") — merge to main, tag, GitHub release, plugin refresh; lint findings block the release umbrella.",
+  "release_mode": "full-ship",
+  "release_marks": "tags-and-releases",
+  "found_lint": "umbrella"
 }
