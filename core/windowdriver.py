@@ -29,6 +29,15 @@ from pathlib import Path
 
 RECEIPT_VERSION = 1
 
+# The plan-wide session-identity set (11 vars; mirrors motion-pipeline util.leaked_vars and
+# get-haiggoh_core.SESSION_IDENTITY_VARS — M2 QC 2026-12-14): a window opened from a running
+# session must not inherit the parent's identity.
+SESSION_IDENTITY_VARS = (
+    "CLAUDECODE", "CLAUDE_PID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION",
+    "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_PROJECT_DIR", "CLAUDE_ENV_FILE",
+    "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_CHILD_NOTES_DIR",
+    "CLAUDE_CODE_SESSION_ATTENDED")
+
 
 class ReceiptError(Exception):
     pass
@@ -127,7 +136,7 @@ def _terminal_app_driver(argv, cwd, receipt_dir, launch_id):
         import sys
         sys.stderr.write("windowdriver: the vendored spawn kit is missing or not executable at %s\n" % kit)
         return 127
-    env = dict(os.environ)
+    env = {k: v for k, v in os.environ.items() if k not in SESSION_IDENTITY_VARS}
     if env.get("SYNC_SPAWN_SINK"):
         env["SPAWN_SINK"] = env["SYNC_SPAWN_SINK"]
     cmd = [str(kit), "open", "--surface", "auto", "--cwd", str(cwd),

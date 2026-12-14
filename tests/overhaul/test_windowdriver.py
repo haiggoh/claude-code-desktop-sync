@@ -341,5 +341,31 @@ class SpawnKitDriverTests(unittest.TestCase):
             self.assertTrue(self._no_real_driver_ran(log))
 
 
+    def test_kit_child_env_is_scrubbed_of_the_parent_session_identity(self):
+        """M2 QC 2026-12-14 (HIGH): the darwin driver must not hand the parent session's
+        identity vars to the kit child — every other opener in the plan scrubs them."""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            drivers, log, hc, sink, cfg = self._fence(root)
+            envlog = root / "hc-env.log"
+            hc.write_text('#!/bin/sh\nenv > "' + str(envlog) + '"\n'
+                          'if [ "$1" = "get" ]; then\n'
+                          "  printf '%s\\n' '{\"state\":\"live\",\"labels\":{\"herdr.space\":\"spDS1\"}}'\n"
+                          '  exit 0\nfi\nexit 0\n')
+            hc.chmod(0o755)
+            updates = {"PATH": os.pathsep.join([str(drivers), os.environ.get("PATH", "")]),
+                       "SYNC_SPAWN_SINK": str(sink), "CLAUDE_CONFIG_DIR": str(cfg),
+                       "SPAWN_NOTIFY": "0", "HC_TERMINAL_ID": "t1", "SPAWN_HC_BIN": str(hc),
+                       "CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "parent",
+                       "CLAUDE_CODE_ENTRYPOINT": "cli", "CLAUDE_ENV_FILE": "/tmp/x"}
+            with mock.patch.dict(os.environ, updates, clear=False):
+                os.environ.pop("TERM_PROGRAM", None)
+                rc = wd._terminal_app_driver(["/bin/echo", "hi"], str(root), str(root), "launch-test")
+            self.assertEqual(rc, 0)
+            env_text = envlog.read_text(encoding="utf-8") if envlog.exists() else ""
+            for k in ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_ENV_FILE"):
+                self.assertNotIn(k + "=", env_text, f"{k} leaked to the kit child env")
+
+
 if __name__ == "__main__":
     unittest.main()
