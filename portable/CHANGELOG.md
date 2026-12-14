@@ -2,7 +2,37 @@
 
 ## 2.2.0 — native-surface spawning via the vendored spawn kit (K9b desktop-sync)
 
-- (release notes go here)
+### Added — the darwin window opens on the caller's own surface
+
+- `core/windowdriver.py`'s darwin driver (`_terminal_app_driver`) now opens the window
+  through the vendored spawn kit (`lib/spawn/spawn.sh open --surface auto`, vendored from
+  run-to-completion 1.17.4 via door-kit alongside the existing `lib/door`; never
+  hand-edited): a Herdr tab when the terminal id is live, Terminal otherwise. argv stays a
+  LIST handed whole behind `--`, so no caller-side quoting is needed — the kit
+  shell-quotes each word. The win32 and none drivers are unchanged (asserted by tests).
+- The release gate (`.rtc/pre-flight.sh`) re-checks BOTH kits' checksums and staleness
+  against the rtc source (`door-kit check --kit door|spawn --against "$RTC_ROOT" .`):
+  exit 1 hand-edited/missing, 3 stale, 4 rtc source unavailable all FAIL the release.
+  `portable/` carries `lib/spawn` and is gate-checked fresh.
+
+### Fixed — three defects found by the independent review (2026-12-14)
+
+- **Ship gate rc (HIGH):** the gate ran `if ! door-kit check …; then _rc=$?` — the
+  inverting `!` makes `$?` 0 there, so a hand-edited or stale kit printed FAILED and still
+  exited 0, i.e. the release would ship. Captured with `|| _kit_rc=$?`;
+  `test_ship_gate_propagates_a_failing_door_kit_rc` (fake RTC_ROOT, door-kit exits 3)
+  proves the gate now exits 3 — red before (0), green after.
+- **Kit without +x:** a present-but-not-executable `spawn.sh` raised an unhandled
+  `PermissionError` instead of the 127 missing-kit path (same guard as the other
+  consumer repos); now returns 127 with a named message.
+- **Hostile argv pinned:** `SpawnKitDriverTests` drives `"`, `\`, `$HOME`, `` `id` ``,
+  `;` and spaces through the kit into the sink record and asserts the words arrive intact.
+
+### Verification
+
+- Full `test_cmd` green: `tests/test_sync.py`, `unittest discover` (16 kit tests incl.
+  the three new guards), `tests/test_doors.py`; `.rtc/pre-flight.sh` exits 0 with the rtc
+  source present; `python_floor` 3.9 / `shell_floor` 3.2 doors green.
 
 ## 2.1.1
 
