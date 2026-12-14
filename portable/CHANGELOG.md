@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.0 — native-surface spawning via the vendored spawn kit (K9b desktop-sync)
+
+- (release notes go here)
+
 ## 2.1.1
 
 ### Fixed — dependency floor: every door works or prints ONE reason (never crashes silently)
