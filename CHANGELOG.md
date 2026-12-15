@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.4 — 2026-12-15 — spawn kit from rtc 1.17.7
+
+- `lib/spawn` re-vendored from run-to-completion 1.17.7. The release gate had flagged the
+  1.17.5 copy stale. New in the kit: a terminal window opens in the parent's own terminal app
+  (`TERM_PROGRAM` = Apple Terminal, iTerm2 or WezTerm); any other value falls back to
+  Terminal.app and says so. `lib/door` was already current. `portable/` rebuilt.
+
 ## 2.2.3 — 2026-12-14 — Task 8 pilot: Linux port of the macOS-only window-driver calls
 
 ### Added
