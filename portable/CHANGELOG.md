@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.2.5 — 2026-12-20 — chore: spawn kit re-vendored to rtc 1.19.1
+
+### Changed — vendored spawn kit updated to run-to-completion 1.19.1
+- `lib/spawn/` is re-vendored from run-to-completion 1.19.1 (it was 1.17.7), so `door-kit check --kit spawn
+  --against <rtc>` passes again.
+- What a user sees: a macOS Automation denial (-1743) when opening a Terminal window now says what it is and
+  how to fix it (System Settings > Privacy & Security > Automation, naming the app), and the kit reports
+  `FAILED terminal automation-denied` instead of `osascript-failed` (rtc 1.17.10). With Herdr installed, the
+  kit opens a Herdr tab whenever Herdr is available (rtc 1.19.0).
+
 ## 2.2.4 — 2026-12-15 — spawn kit from rtc 1.17.7
 
 - `lib/spawn` re-vendored from run-to-completion 1.17.7. The release gate had flagged the
