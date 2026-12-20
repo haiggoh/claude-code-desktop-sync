@@ -22,6 +22,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 from core import windowdriver as wd
 
+
+def _no_hc_path():
+    """The caller's PATH minus every dir holding an executable hc (a real Herdr CLI must not be
+    reachable from a fenced run; the kit's other fallback, $HOME/.local/bin/hc, is fenced by
+    _fence_home)."""
+    keep = [d for d in os.environ.get("PATH", "").split(os.pathsep)
+            if d and not os.access(os.path.join(d, "hc"), os.X_OK)]
+    return os.pathsep.join(keep)
+
+
+def _fence_home(root):
+    home = Path(root) / "home"
+    home.mkdir(exist_ok=True)
+    return str(home)
+
 # 2.2.2: the vendored spawn kit (lib/spawn/spawn.sh) and door-kit are POSIX sh scripts —
 # Windows cannot exec them (OSError WinError 193), which failed every kit-path test on the
 # windows-smoke job (17 errors 2026-12-14). The win32 driver bypasses the kit BY DESIGN
@@ -158,7 +173,9 @@ class SpawnKitDriverTests(unittest.TestCase):
         drivers = root / "drivers"
         drivers.mkdir(exist_ok=True)
         log = root / "driver-calls.log"
-        for name in ("osascript", "open", "hc"):
+        # no hc stub: since spawn kit 1.19.0 an installed, answering hc means "open a Herdr tab";
+        # the default fence is "Herdr not installed", Herdr cases pass SPAWN_HC_BIN=<the hc below>
+        for name in ("osascript", "open"):
             p = drivers / name
             p.write_text('#!/bin/sh\necho "' + name + ' $*" >> "' + str(log) + '"\nexit 0\n')
             p.chmod(0o755)
@@ -180,7 +197,7 @@ class SpawnKitDriverTests(unittest.TestCase):
     def _drive(self, root, argv, cwd, herdr=False):
         drivers, log, hc, sink, cfg = self._fence(root)
         updates = {
-            "PATH": os.pathsep.join([str(drivers), os.environ.get("PATH", "")]),
+            "PATH": os.pathsep.join([str(drivers), _no_hc_path()]), "HOME": _fence_home(root),
             "SYNC_SPAWN_SINK": str(sink),
             "CLAUDE_CONFIG_DIR": str(cfg),
             "SPAWN_NOTIFY": "0",
@@ -268,7 +285,7 @@ class SpawnKitDriverTests(unittest.TestCase):
             c = cmdbin / "cmd"
             c.write_text('#!/bin/sh\necho "$*" >> "' + str(clog) + '"\nexit 0\n')
             c.chmod(0o755)
-            updates = {"PATH": os.pathsep.join([str(cmdbin), str(drivers), os.environ.get("PATH", "")]),
+            updates = {"PATH": os.pathsep.join([str(cmdbin), str(drivers), _no_hc_path()]), "HOME": _fence_home(root),
                        "SYNC_SPAWN_SINK": str(sink)}
             with mock.patch.dict(os.environ, updates, clear=False):
                 rc = wd._windows_driver(["/bin/echo", "hi"], str(root), str(root), "launch-test")
@@ -282,7 +299,7 @@ class SpawnKitDriverTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d).resolve()
             drivers, log, hc, sink, cfg = self._fence(root)
-            updates = {"PATH": os.pathsep.join([str(drivers), os.environ.get("PATH", "")]),
+            updates = {"PATH": os.pathsep.join([str(drivers), _no_hc_path()]), "HOME": _fence_home(root),
                        "SYNC_SPAWN_SINK": str(sink)}
             with mock.patch.dict(os.environ, updates, clear=False):
                 for k in ("CLAUDE_CODE_ENTRYPOINT", "HC_TERMINAL_ID", "TERM_PROGRAM", "SPAWN_HC_BIN"):
@@ -301,7 +318,7 @@ class SpawnKitDriverTests(unittest.TestCase):
             root = Path(d).resolve()
             drivers, log, hc, sink, cfg = self._fence(root)
             updates = {
-                "PATH": os.pathsep.join([str(drivers), os.environ.get("PATH", "")]),
+                "PATH": os.pathsep.join([str(drivers), _no_hc_path()]), "HOME": _fence_home(root),
                 "SYNC_SPAWN_SINK": str(sink),
                 "CLAUDE_CONFIG_DIR": str(cfg),
                 "SPAWN_NOTIFY": "0",
@@ -394,7 +411,7 @@ class SpawnKitDriverTests(unittest.TestCase):
                           "  printf '%s\\n' '{\"state\":\"live\",\"labels\":{\"herdr.space\":\"spDS1\"}}'\n"
                           '  exit 0\nfi\nexit 0\n')
             hc.chmod(0o755)
-            updates = {"PATH": os.pathsep.join([str(drivers), os.environ.get("PATH", "")]),
+            updates = {"PATH": os.pathsep.join([str(drivers), _no_hc_path()]), "HOME": _fence_home(root),
                        "SYNC_SPAWN_SINK": str(sink), "CLAUDE_CONFIG_DIR": str(cfg),
                        "SPAWN_NOTIFY": "0", "HC_TERMINAL_ID": "t1", "SPAWN_HC_BIN": str(hc),
                        "CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "parent",
